@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasState } from '@/lib/archive'
 import { computed } from 'vue'
 import { Gauge } from 'lucide-vue-next'
 import type { RoundRead } from '@/api/endpoints'
@@ -7,7 +8,7 @@ import { useChatStatusBar } from '../useChatStatusBar'
 /** Opens an earlier round's status bar; the latest round's is always shown. */
 const props = defineProps<{ round: RoundRead }>()
 const s = useChatStatusBar()
-const offered = computed(() => s.active.value && props.round.archive_step !== 'state_update' && props.round.id !== s.latestId.value)
+const offered = computed(() => s.active.value && hasState(props.round) && props.round.id !== s.latestId.value)
 </script>
 
 <template>

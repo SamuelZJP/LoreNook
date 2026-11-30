@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 
@@ -9,7 +10,9 @@ from backend.modules.state.script import run_state_script
 from backend.repository.archive import ArchiveRepository
 from backend.repository.models import Character, Round
 from backend.repository.queries import Repository
-from backend.shared.errors import StateScriptError
+from backend.llm.client import ModelClient
+from backend.shared.errors import StateSchemaError, StateScriptError, StateUpdateError
+from backend.workflows.world_update import run_world_update
 from backend.tests.test_catalog_api import run_api
 from backend.tests.test_state import SCHEMA, patch_response, state_round  # noqa: F401 (fixture)
 
@@ -28,19 +31,46 @@ def configure(database, character_id, script, depth=0):
         character.state_script, character.state_script_history = script, depth
 
 
+class StepResult:
+    def __init__(self, status_code, body):
+        self.status_code, self.body, self.text = status_code, body, json.dumps(body, ensure_ascii=False)
+
+    def json(self):
+        return self.body
+
+
+class WorldStep:
+    """Runs the world step the way a request would, answering with a status and body."""
+
+    def __init__(self, database, client):
+        self.database, self.client = database, client
+
+    async def post(self, path):
+        chat_id, round_id = path
+        try:
+            run_world_update(self.database, self.client, chat_id, round_id)
+        except (StateSchemaError, StateScriptError, StateUpdateError) as error:
+            return StepResult(422, {"detail": str(error)})
+        with self.database.read() as session:
+            content = Repository(session).state_for_round(chat_id, round_id).content
+        return StepResult(200, {"state": {"content": content}})
+
+
 def run_update(database, chat_id, round_id, operations, check, calls=None):
     def handler(request):
         if calls is not None:
             calls.append(request)
         return httpx.Response(200, json=patch_response(operations))
-    async def scenario(client):
-        await check(client, f"/api/chats/{chat_id}/rounds/{round_id}/state-update")
-    run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
+    client = ModelClient(transport=httpx.MockTransport(handler))
+    try:
+        asyncio.run(check(WorldStep(database, client), (chat_id, round_id)))
+    finally:
+        client.close()
 
 
 @pytest.fixture
 def history_round(database, state_round):
-    """Three archived rounds with 年龄 17, 18, 19 before the pending round at state_update."""
+    """Three archived rounds with 年龄 17, 18, 19 before the pending round at world_update."""
     chat_id, character_id, round_id = state_round
     with database.transaction() as session:
         repo = ArchiveRepository(session)
@@ -79,7 +109,7 @@ def test_failing_script_fails_step_and_retry_runs_again(database, state_round):
         with database.read() as session:
             repo = Repository(session)
             record = repo.get(Round, round_id)
-            assert record.archive_step == "state_update" and "状态脚本执行失败" in record.archive_error
+            assert record.archive_step == "world_update" and "状态脚本执行失败" in record.archive_error
             assert repo.state_for_round(chat_id, round_id) is None
         configure(database, character_id, "def process(state, previous, history):\n    return state\n")
         retry = await client.post(path)
@@ -89,12 +119,12 @@ def test_failing_script_fails_step_and_retry_runs_again(database, state_round):
     assert len(calls) == 2
 
 
-def test_unchanged_model_patch_fails_even_if_script_would_change(database, state_round):
+def test_empty_model_patch_still_runs_the_script(database, state_round):
     chat_id, character_id, round_id = state_round
     configure(database, character_id, "def process(state, previous, history):\n    state['好感度'] = 9\n    return state\n")
     async def check(client, path):
         result = await client.post(path)
-        assert result.status_code == 422 and "完全相同" in result.json()["detail"]
+        assert result.status_code == 200 and result.json()["state"]["content"]["好感度"] == 9
     run_update(database, chat_id, round_id, [], check)
 
 

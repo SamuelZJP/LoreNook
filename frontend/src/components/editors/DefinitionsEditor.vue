@@ -9,13 +9,15 @@ import ErrorBox from '../ErrorBox.vue'
 import InfoTip from '../InfoTip.vue'
 import { toast } from '@/composables/toast'
 
-/** Definitions of one owner. `base` is the owner path, e.g. `/api/characters/{id}`. */
-const props = defineProps<{ base: string; chatId: string | null; title?: string }>()
+/** Definitions of one owner. `base` is the owner path, e.g. `/api/characters/{id}`.
+ * `roles` is a world card's saved roster: each entry belongs to one of them, or to the whole world. */
+const props = defineProps<{ base: string; chatId: string | null; title?: string; roles?: string[] }>()
 const qc = useQueryClient()
 const key = computed(() => ['definitions', props.base])
 const list = useQuery({ queryKey: key, queryFn: () => api.definitions(props.base) })
 
-interface Draft { content: string; enabled: boolean; has_template: boolean }
+interface Draft { content: string; enabled: boolean; has_template: boolean; role: string | null }
+const draftOf = (d: Definition): Draft => ({ content: d.content, enabled: d.enabled, has_template: d.has_template, role: d.role ?? null })
 const drafts = reactive<Record<string, Draft>>({})
 const errors = reactive<Record<string, unknown>>({})
 const busy = ref(false)
@@ -25,13 +27,13 @@ const resolved = ref<Record<string, string> | null>(null)
 
 watch(() => list.data.value, (defs) => {
   for (const d of defs ?? []) {
-    if (!drafts[d.id]) drafts[d.id] = { content: d.content, enabled: d.enabled, has_template: d.has_template }
+    if (!drafts[d.id]) drafts[d.id] = draftOf(d)
   }
 }, { immediate: true })
 
 function dirty(d: Definition) {
   const x = drafts[d.id]
-  return !!x && (x.content !== d.content || x.enabled !== d.enabled || x.has_template !== d.has_template)
+  return !!x && (x.content !== d.content || x.enabled !== d.enabled || x.has_template !== d.has_template || x.role !== (d.role ?? null))
 }
 const anyDirty = computed(() => (list.data.value ?? []).some(dirty))
 
@@ -67,8 +69,9 @@ async function save(d: Definition) {
     if (x.content !== d.content) body.content = x.content
     if (x.enabled !== d.enabled) body.enabled = x.enabled
     if (x.has_template !== d.has_template) body.has_template = x.has_template
+    if (x.role !== (d.role ?? null)) body.role = x.role
     const updated = await api.patchDefinition(props.base, d.id, body)
-    drafts[d.id] = { content: updated.content, enabled: updated.enabled, has_template: updated.has_template }
+    drafts[d.id] = draftOf(updated)
     await refresh()
     toast('定义已保存')
   } catch (e) {
@@ -86,7 +89,7 @@ async function add() {
   try {
     const order = (list.data.value?.length ?? 0)
     const created = await api.createDefinition(props.base, { content: '', enabled: true, has_template: false, order })
-    drafts[created.id] = { content: '', enabled: true, has_template: false }
+    drafts[created.id] = draftOf(created)
     setOpen([created.id])
     await refresh()
   } catch (e) {
@@ -176,6 +179,7 @@ async function preview() {
             <ChevronRight class="chevron" />
             <span class="badge">#{{ i + 1 }}</span>
             <span class="preview">{{ previewOf(d) }}</span>
+            <span v-if="drafts[d.id].role" class="badge">{{ drafts[d.id].role }}</span>
             <span v-if="drafts[d.id].has_template" class="badge accent">模板</span>
             <span v-if="!drafts[d.id].enabled" class="badge">未启用</span>
             <span v-if="dirty(d)" class="badge warn">未保存</span>
@@ -188,6 +192,12 @@ async function preview() {
           <div class="row wrap opts">
             <label class="check"><input v-model="drafts[d.id].enabled" type="checkbox" /> 启用</label>
             <label class="check"><input v-model="drafts[d.id].has_template" type="checkbox" /> 模板</label>
+            <label v-if="roles?.length || drafts[d.id].role" class="check">归属
+              <select v-model="drafts[d.id].role" class="select role">
+                <option :value="null">世界</option>
+                <option v-for="r in roles" :key="r" :value="r">{{ r }}</option>
+              </select>
+            </label>
           </div>
           <CodeEditor
             :key="`${d.id}-${drafts[d.id].has_template}`" v-model="drafts[d.id].content"
@@ -200,7 +210,7 @@ async function preview() {
           </div>
           <div v-if="dirty(d)" class="row">
             <span class="hint">有未保存的修改</span><span class="spacer" />
-            <button class="btn small" type="button" @click="drafts[d.id] = { content: d.content, enabled: d.enabled, has_template: d.has_template }">还原</button>
+            <button class="btn small" type="button" @click="drafts[d.id] = draftOf(d)">还原</button>
             <button class="btn small primary" type="button" @click="save(d)">保存</button>
           </div>
         </div>
@@ -227,6 +237,7 @@ async function preview() {
 .preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
 .body { display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-1); }
 .opts { gap: var(--space-3); }
+.role { width: auto; margin-left: var(--space-1); }
 .tpl-error { padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--danger-soft); font-size: var(--text-sm); }
 .ok { color: var(--ok); }
 .rendered { padding: var(--space-2); background: var(--ok-soft); border-radius: var(--radius-s); }

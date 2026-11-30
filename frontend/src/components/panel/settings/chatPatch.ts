@@ -23,4 +23,4 @@ export function bindingsWith(chat: ChatDetail, purpose: ModelPurpose, modelId: s
 }
 
 /** Purposes of the steps that run after each confirmed round. */
-export const ARCHIVE_PURPOSES = ['state_update', 'round_summary', 'episode_summary'] as const satisfies readonly ModelPurpose[]
+export const ARCHIVE_PURPOSES = ['world', 'role', 'arbiter', 'round_summary', 'episode_summary'] as const satisfies readonly ModelPurpose[]

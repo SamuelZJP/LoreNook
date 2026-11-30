@@ -11,7 +11,6 @@ router = APIRouter(prefix="/api/chats/{chat_id}", tags=["archive"])
 
 def _options(request: Request) -> dict:
     return {"validator": request.app.state.state_validator,
-            "state_recent_summaries": request.app.state.state_recent_summaries,
             "round_recent_summaries": request.app.state.round_summary_recent_summaries}
 
 

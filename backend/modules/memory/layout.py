@@ -81,3 +81,19 @@ def validate_layout(layout: MemoryLayout, planned: MemoryLayout, sources: Memory
         raise ConflictError("记忆布局已过期，请重新生成") from None
     if layout.recent_rounds != planned.recent_rounds or covered + layout.recent_rounds != list(sources.rounds):
         raise ConflictError("记忆布局已过期，请重新生成")
+
+
+def witnessed_layout(layout: MemoryLayout, sources: MemorySources, witnessed: Collection[int]) -> MemoryLayout:
+    """The part of a layout one role took part in. An episode stays whole only if it saw every round of it;
+    otherwise the rounds it saw become summaries. Everything else it did not see is left out."""
+    entries = []
+    for kind, number in _flatten(layout.memory):
+        if kind == "episode":
+            episode = sources.episodes[number]
+            rounds = range(episode.start_round_no, episode.end_round_no + 1)
+            seen = [round_no for round_no in rounds if round_no in witnessed]
+            entries.extend([("episode", number)] if len(seen) == len(rounds) else [("summary", n) for n in seen])
+        elif number in witnessed:
+            entries.append((kind, number))
+    return MemoryLayout(memory=_group(entries),
+                        recent_rounds=[number for number in layout.recent_rounds if number in witnessed])

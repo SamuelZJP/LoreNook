@@ -1,5 +1,6 @@
 """Cross-row rules for the final database state of an administrative batch."""
 
+from backend.schemas.archive import ENGINE_STEPS
 from backend.shared.errors import ConflictError
 
 
@@ -38,7 +39,7 @@ def check_consistency(tables: dict[str, list[dict]]) -> None:
             has_decision = record["episode_required"] is not None
             has_episode = record["id"] in episodes_by_creator
             _require(index == len(rounds) - 1 or step == "complete", "只有最新回合可以尚未归档完成")
-            _require(has_state == (step != "state_update"), "回合状态与归档步骤不一致")
+            _require(has_state == (step not in ENGINE_STEPS), "回合状态与归档步骤不一致")
             _require(has_summary == (step in ("episode_decision", "episode_summary", "complete")),
                      "回合摘要与归档步骤不一致")
             _require(has_decision == (step in ("episode_summary", "complete")), "情节判定与归档步骤不一致")

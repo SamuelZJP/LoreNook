@@ -9,13 +9,15 @@ character is missing: characters with many nested state fields and chats already
 
 Markers in the user input control the mock models (they reach every prompt that includes the input):
     [[fail-writing]]          writing call returns HTTP 500 (every time)
-    [[fail-state_update]]     first state-update call fails; retry succeeds
+    [[fail-world_update]]     first main-timeline call fails; retry succeeds
+    [[fail-role_update]]      each role's first call fails; retry asks only those roles again
+    [[fail-arbitration]]      first arbiter call fails; retry succeeds
     [[fail-round_summary]]    first round-summary call fails; retry succeeds
     [[fail-episode_summary]]  first episode-summary call fails; retry succeeds
     [[bad-output]]            writing returns text without <content> (preset parse rejects it)
     [[recall]]                memory recall picks the first candidate of each pass
     [[fail-memory_recall]]    first memory-recall call fails; retry succeeds
-    [[newday]]                state update advances 世界.日期 by one day (drives episode decisions)
+    [[newday]]                the main timeline advances 世界.日期 by one day (drives episode decisions)
     [[slow]]                  each model call for this input waits 15 seconds
     [[fail-image]]            the mock ComfyUI rejects the workflow for this round
 
@@ -69,8 +71,12 @@ def text_of(body: dict) -> tuple[str, str]:
 def classify(body: dict, system: str) -> str:
     if "记忆召回器" in system:
         return "memory_recall"
-    if "JSON Patch" in system or "JSONPatch" in system:
-        return "state_update"
+    if "主时空" in system:
+        return "world_update"
+    if "一个角色" in system:
+        return "role_update"
+    if "裁决者" in system:
+        return "arbitration"
     if "连续回合" in system:
         return "episode_summary"
     if body.get("tools") or "game_content" in json.dumps(body, ensure_ascii=False):
@@ -123,13 +129,22 @@ def handler(request: httpx.Request) -> httpx.Response:
         labels = re.findall(r"^\[([ER]\d+)\]", rest, re.MULTILINE) if "[[recall]]" in rest else []
         text = json.dumps({"reason": "模拟召回。", "ids": labels[:1]}, ensure_ascii=False)
         return google(text) if is_google else deepseek(text)
-    if step == "state_update":
+    if step == "world_update":
         patch = "[]"
         if "[[newday]]" in rest:
             day_offset += 1
             date = (datetime.date(2026, 10, 19) + datetime.timedelta(days=day_offset)).isoformat()
             patch = json.dumps([{"op": "replace", "path": "/世界/日期", "value": date}], ensure_ascii=False)
-        text = f"<UpdateVariable><Analysis>模拟结算。</Analysis><JSONPatch>{patch}</JSONPatch></UpdateVariable>"
+        text = f"<JSONPatch>{patch}</JSONPatch>"
+    elif step == "role_update":
+        name = re.search(r'<role_identity name="(.+?)">', rest)
+        text = "<JSONPatch>[]</JSONPatch>"
+        if "<Actions>" in rest:
+            text += f'<Actions>["{name[1] if name else "角色"}在别处忙自己的事（模拟）"]</Actions>'
+        if "<Events>" in rest:
+            text += '<Events>[{"内容": "度过了平常的一天（模拟）", "重要": false}]</Events>'
+    elif step == "arbitration":
+        text = "<JSONPatch>[]</JSONPatch>"
     elif step == "episode_summary":
         text = json.dumps({"title": "模拟情节", "summary": "2026/10/19-2026/10/20—某地\n" + "这是一段模拟的情节摘要。" * 12},
                           ensure_ascii=False)

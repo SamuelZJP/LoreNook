@@ -103,7 +103,7 @@ def test_native_request_keeps_same_system_user_text_as_google():
     assert "stream" not in deepseek.body  # owned by the config's streaming switch
 
 
-@pytest.mark.parametrize("failed_step", [None, "state_update", "round_summary", "episode_summary"])
+@pytest.mark.parametrize("failed_step", [None, "world_update", "round_summary", "episode_summary"])
 def test_full_deepseek_archive_and_retry_records(database, archive_chat, tmp_path, failed_step):
     previous = seed_history(database, archive_chat)
     with database.transaction() as session:
@@ -120,12 +120,12 @@ def test_full_deepseek_archive_and_retry_records(database, archive_chat, tmp_pat
         assert body["model"] == "deepseek-flash" and body["thinking"] == {"type": "disabled"}
         assert not {"contents", "systemInstruction", "generationConfig"}.intersection(body)
         system = body["messages"][0]["content"]
-        step = "state_update" if "JSON Patch" in system else "episode_summary" if "连续回合" in system else "round_summary"
+        step = "world_update" if "主时空" in system else "episode_summary" if "连续回合" in system else "round_summary"
         calls.append(step)
         if step == failed_step and not failed:
             failed = True
             return httpx.Response(429, json={"error": {"message": "upstream error"}})
-        if step == "state_update":
+        if step == "world_update":
             text = '<UpdateVariable><Analysis>跨日结算。</Analysis><JSONPatch>[{"op":"replace","path":"/世界/日期","value":"2026-10-20"}]</JSONPatch></UpdateVariable>'
         else:
             text = " 2026/10/20 回合摘要\r\n" if step == "round_summary" else " 2026/10/19 用户与角色交换消息并确认计划，随后达成约定。\r\n"

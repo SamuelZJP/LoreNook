@@ -7,8 +7,9 @@ The concepts, rules and reasons behind the code. For *how* something is implemen
 | Concept | Meaning |
 | --- | --- |
 | Chat | One conversation between a user identity and a character. Owns its rounds, state and memory. |
-| Character / User identity | The roleplay character and the user's persona. Each has a name, avatar, an optional 3:4 portrait (the cover on cards and pages), description and definitions. |
-| Definition | A setting entry (incl. worldbook-style lore) owned by a character or identity. Optionally a Jinja2 template. |
+| World card (Character) / User identity | The world being played (stored as a character; a classic character card is a world card with one main role) and the user's persona. Each has a name, avatar, an optional 3:4 portrait (the cover on cards and pages), description and definitions. |
+| Main role | A person on a world card simulated by its own isolated model. Its name is a top-level state key. |
+| Definition | A setting entry (incl. worldbook-style lore) owned by a world card or identity. On a world card it belongs to one main role or to the whole world. Optionally a Jinja2 template. |
 | Scene | One of a character's openings: a First Message plus initial-state overrides. A chat is created from exactly one scene. |
 | First Message | The selected scene's opening text, shown as entry 0 and always passed to the preset. |
 | Round | One user input plus one user-approved AI output. |
@@ -18,7 +19,8 @@ The concepts, rules and reasons behind the code. For *how* something is implemen
 | Episode | Title + ~200–300-character summary of a continuous range of rounds. |
 | Memory recall | A per-request judgment that expands relevant old memories in place before writing. |
 | Writing preset | JavaScript that builds the model request and parses/validates the response. |
-| Archiving | The steps that run after the user confirms a round: state → round summary → episode. |
+| World engine | The state steps of archiving: main timeline → every main role at once → arbiter. |
+| Archiving | The steps that run after the user confirms a round: world engine → round summary → episode. |
 | Image workflow | A ComfyUI workflow with placeholders for what LoreNook provides. |
 | Cast | The people on a character card who can be drawn, each with an appearance and optional reference image. |
 | Main characters | Who an illustration centers on, chosen from the cast and the user identity. |
@@ -41,8 +43,8 @@ The concepts, rules and reasons behind the code. For *how* something is implemen
 3. On confirm, the round text is saved and archiving runs:
 
 ```text
-state_update → round_summary → episode_decision → episode_summary → complete
-                                      └─ not needed ─────────────────→ complete
+world_update → role_update → arbitration → round_summary → episode_decision → episode_summary → complete
+     └─ no main roles ──────────────────────→ round_summary          └─ not needed ─────────→ complete
 ```
 
 - Each step's result and the `archive_step` transition commit together. Model calls never hold a DB transaction.
@@ -52,27 +54,35 @@ state_update → round_summary → episode_decision → episode_summary → comp
 
 Archive modules are built-in Python, not presets. They read only the `<content>` body of the AI output; user input is supplied separately.
 
-### State update
+### World engine
 
-The model gets the old state (as YAML), the current input and AI body, recent round summaries, the character's reference info and update rules, and returns:
+The writing model only performs the main timeline. The state is the world, and the engine moves it on. Each step keeps its result (`archive_parts`) until the round's state is saved, so a retry repeats only what failed. Every answer must finish normally and have each required tag exactly once and closed; there is no "unchanged" failure. Operations outside a model's scope are skipped. The current prompts in `modules/world/prompts.py` are temporary.
 
-```xml
-<UpdateVariable>
-<Analysis>brief settlement reasoning (not saved)</Analysis>
-<JSONPatch>[{"op": "replace", "path": "/世界/时间", "value": "18:05"}]</JSONPatch>
-</UpdateVariable>
-```
+**Main timeline** (`world`): sees the world entries, the user's entries, every non-role variable and each role's `在场`, and the round. It writes everything outside the roles, the user's field included, and each role's `在场`. `在场` is broad: any interaction with the main timeline, a phone call included.
 
-Ops are `add` / `replace` / `remove`. Individually invalid ops are skipped. The patched copy then goes through Schema validation/correction and the world-contract check, and is saved as a complete snapshot.
+**Roles** (`role`, all at once): each role model is that role. It sees the world entries and its own entries (rendered against the state), its own field, its own memory, and the time span from the state before the round to the main timeline's new time. It sees the round only if it was in the main timeline before or after it. It may write inside its own field except the system fields:
 
-**If the final state is identical to the previous state, the step fails** (empty patch, all ops skipped, write-back of the same value, Schema correction reverting the change — all count). The model is told not to invent changes to pass.
+| Field | Shape | Written by |
+| --- | --- | --- |
+| `在场` | bool | main timeline |
+| `行动` | list of strings, the current day | code, from the role's `<Actions>` |
+| `记忆` | `[{日期, 内容, 重要}]` | code, from the role's `<Events>` |
+
+- A role outside the main timeline for any part of the round lives its own time: its actions are appended. A role in it the whole round is frozen.
+- **Consolidation**: when the date changes, or the role enters the main timeline, a non-empty action log becomes events dated with the log's day, and the log is emptied. However far the date jumps, only that one day is consolidated; the new round's actions start the next log, coarser for a long span.
+- **Forgetting**: important memories stay; of the others only the newest `role_memory_limit` (per world card, default 5) remain.
+- **Role memory** is the chat's memory layout (same X/Y rules) cut to the rounds it saw: an episode stays whole if it saw all of its rounds, becomes summaries of the rounds it saw if only some, and is dropped if none. It is merged with `记忆` by date, own memories first on the same date.
+
+**Arbiter** (`arbiter`): sees the round, the previous state, the combined candidate and each role's new actions, and resolves conflicts between them. It may write anything. Then the saved state goes through Schema, the world and role contracts, and the state script.
+
+A world card without main roles runs only the main timeline and saves after it.
 
 ### State script
 
-A character may carry a Python `state_script` defining `process(state, previous, history)`. It runs inside the state update, after the unchanged check, so the check still judges the model alone:
+A character may carry a Python `state_script` defining `process(state, previous, history)`. It runs on the round's final state, after the last engine step:
 
 ```text
-patch → Schema + world → unchanged check → process → Schema + world → save
+final patch → Schema + world + roles → process → Schema + world + roles → save
 ```
 
 - `state` is the new state, `previous` the state before this round (the initial state for round 1). `history` is the latest N earlier snapshots, oldest first and ending with `previous`, as `{round_no, state}` with the initial state as 0. N is the character's `state_script_history` (0–100, default 0).
@@ -115,6 +125,7 @@ State is free-form JSON, but top-level `世界` is required:
 }
 ```
 
+- Each main role's top-level object carries the system fields `在场`, `行动` and `记忆`; missing ones are filled with empty values when an initial state is built. A main role missing from a state is an error.
 - `日期` strict `YYYY-MM-DD` and a real date; `星期` is 星期一…星期六 or 星期日; `时间` strict `HH:mm`, 00:00–23:59; `地点` any string. No trimming or guessing; weekday isn't cross-checked against date.
 - **These Chinese keys are part of the contract** — episode decisions read `世界.日期`. Don't translate them.
 - `characters.state_schema` is Python source exporting a Pydantic model named `Schema`. Its validators check and correct every state. Example: `backend/modules/state/examples/basic.py`.
@@ -210,7 +221,7 @@ function parse(response)  { return 'full AI output text'; }  // throw Error to f
 - `memory` is finished text with no tags, empty when there is nothing older than the recent rounds. An episode with a title shows `【标题】` on the line after its date and location. It may contain expanded rounds. The preset defines the `<memory>` tags and placement; it never assembles memory itself.
 - `recent_rounds` is a list of `{id, round_no, user_input, ai_output}`, so the preset can build whatever structure it wants from them.
 
-- `user_input` ends with a `<instruction>` block when the user adds a temporary instruction. It is plot guidance for that one request: never saved, and absent from history, summaries and state updates. The composer clears it after each confirmed round unless the user turns on keep, which holds it for later rounds in the same chat.
+- `user_input` ends with a `<instruction>` block when the user adds a temporary instruction. It is plot guidance for that one request: never saved, and absent from history, summaries and the world engine. The composer clears it after each confirmed round unless the user turns on keep, which holds it for later rounds in the same chat.
 - The preset decides roles, message layout, whether to send First Message, and which stored tags to resend. The stored AI output keeps all its tags.
 - A custom `<think>` tag is ordinary text, unrelated to a model's native thinking output.
 - Example: `backend/modules/presets/examples/google_tool.js` — forces a `game_content(content)` tool call to carry the output, requires `<content>` and a report tag, and includes First Message until `memory` is non-empty.
@@ -222,7 +233,7 @@ function parse(response)  { return 'full AI output text'; }  // throw Error to f
 - Config `default_parameters` are merged recursively into the request; explicit preset values win (including `false`, `0`, `""`, `null`); arrays replace whole.
 - Config `timeout_seconds` (10–1800, default 300) is how long a call may go without receiving data. Without streaming that caps the wait for the whole response.
 - Config `streaming` (default off) receives the response as server-sent events, for gateways that cut off a request with no data for too long. The switch owns DeepSeek's `stream` and Google's `streamGenerateContent?alt=sse`; chunks are joined into the non-streaming response shape, so presets and parsers don't change. The browser still gets one complete response.
-- Each chat binds a config to each purpose: `writing`, `state_update`, `round_summary`, `episode_summary`. Purposes may share a config.
+- Each chat binds a config to each purpose: `writing`, `world`, `role`, `arbiter`, `round_summary`, `episode_summary`. Purposes may share a config.
 - `LORENOOK_LLM_RECORDING_DIRECTORY` (optional) records full requests/responses. Off by default; records contain chat content. The HTTP client ignores `HTTP(S)_PROXY`.
 
 ## Illustrations
@@ -277,7 +288,7 @@ Avatars and reference images are uploaded through `/api/media` (PNG, JPEG, WebP;
 
 A reply's reading page is, top to bottom: the illustration (if any), the **scene line**, the body, the status bar (if any), then the round's buttons.
 
-- **Scene line**: `日期 · 时间 · 地点` from `世界` of the state the round ended in, sent as the round's `scene`. Never parsed from the summary, so it doesn't depend on how the model wrote the header. Absent until the state update has run.
+- **Scene line**: `日期 · 时间 · 地点` from `世界` of the state the round ended in, sent as the round's `scene`. Never parsed from the summary, so it doesn't depend on how the model wrote the header. Absent until the world engine has saved the round's state.
 - **Height cap** (browser preference, % of the chat area, default 100, can be off): past it, only the body scrolls, so the illustration and status bar stay in view. The body keeps a few lines at least, so a tall illustration can push a reply past the cap.
 
 ## Status bar
@@ -306,7 +317,7 @@ A `.lorenook` file is a zip holding `card.json` and the images it refers to unde
 }
 ```
 
-- **`character` mirrors `CharacterCreate`** without IDs or `order` fields: list order is the order. Uploaded images become package paths; outside avatar URLs stay as they are.
+- **`character` mirrors `CharacterCreate`** without IDs or `order` fields: list order is the order. Since version 2 it carries `roles`, `role_memory_limit` and each definition's `role`. Uploaded images become package paths; outside avatar URLs stay as they are.
 - **`features.<name>` belongs to that feature**, which registers how to export and import it. The core checks only that each is an object. Sections no installed feature reads are skipped, and the import says so.
 - **Version.** A wrong `format` or a `version` above the supported one is refused. Bump the version only for changes an older LoreNook can't read.
 - **Export** works for a library character (all scenes) and a chat's copy (its one scene). It writes what is saved.

@@ -243,12 +243,12 @@ def test_model_copy_bindings_deletion_and_detached_connection(database, chat):
         repo = Repository(session)
         config = repo.add(ModelConfig(chat_id=chat[0], **config_payload(default_parameters={"nested": {"v": 1}})))
         config_id = config.id
-        for purpose in ("writing", "state_update"):
+        for purpose in ("writing", "world"):
             repo.add(ChatModelBinding(chat_id=chat[0], purpose=purpose, model_config_id=config_id))
     with database.read() as session:
         service = ModelService(Repository(session), chat[0])
         selected = service.for_purpose("writing")
-        assert selected == service.for_purpose("state_update")
+        assert selected == service.for_purpose("world")
         with pytest.raises(ConflictError):
             service.for_purpose("episode_summary")
     assert selected.api_key.get_secret_value() == "private-test-key"
@@ -269,12 +269,12 @@ def test_source_model_copy_independence_and_cross_chat_access(database):
         character = (await client.post("/api/characters", json={"name": "角色", "state_schema": STATE_SCHEMA})).json()
         identity = (await client.post("/api/user-identities", json={"name": "身份"})).json()
         payload = {"title": "聊天", "character_id": character["id"], "user_identity_id": identity["id"],
-                   "model_bindings": {"writing": source["id"], "state_update": source["id"]}}
+                   "model_bindings": {"writing": source["id"], "world": source["id"]}}
         first = (await client.post("/api/chats", json=payload)).json()
         second = (await client.post("/api/chats", json=payload)).json()
         assert len(first["model_configs"]) == 1 and first["model_configs"][0]["timeout_seconds"] == 900
         assert first["model_configs"][0]["streaming"] is True
-        assert first["model_bindings"]["writing"] == first["model_bindings"]["state_update"]
+        assert first["model_bindings"]["writing"] == first["model_bindings"]["world"]
         first_id, second_id = first["model_configs"][0]["id"], second["model_configs"][0]["id"]
         assert len({first_id, second_id, source["id"]}) == 3
         first_path = f"/api/chats/{first['id']}/model-configs/{first_id}"

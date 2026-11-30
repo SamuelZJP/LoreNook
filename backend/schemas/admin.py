@@ -61,6 +61,8 @@ class CharacterRow(IdentityRow):
     state_update_rules: str = ""
     state_script: str = ""
     state_script_history: StateScriptHistory = 0
+    roles: list[str] = Field(default_factory=list)
+    role_memory_limit: NonnegativeInt = 5
 
 
 class SceneRow(IdentifiedRow):
@@ -79,6 +81,7 @@ class DefinitionRow(IdentifiedRow):
     enabled: bool = True
     has_template: bool = False
     content: str
+    role: str | None = None
 
 
 class PresetRow(OwnedRow, TimestampedRow):
@@ -111,7 +114,7 @@ class RoundRow(TimestampedRow):
     user_input: str
     ai_output: str
     summary: Name | None = None
-    archive_step: ArchiveStep = "state_update"
+    archive_step: ArchiveStep = "world_update"
     archive_error: str | None = None
     episode_required: bool | None = None
     episode_start_round_id: RecordId | None = None

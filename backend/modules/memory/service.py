@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass
 
-from backend.modules.memory.layout import plan_layout, validate_layout
-from backend.modules.memory.render import render_materials, render_timeline
+from backend.modules.memory.layout import plan_layout, validate_layout, witnessed_layout
+from backend.modules.memory.render import render_dated, render_materials, render_timeline
 from backend.modules.memory.sources import MemorySources
 from backend.repository.models import Chat, UserIdentity
 from backend.repository.queries import Repository
@@ -54,6 +54,13 @@ class MemoryService:
             validate_layout(layout, snapshot.layout, snapshot.sources)
         identity = self.repository.get(UserIdentity, self.repository.owner_id(chat_id, UserIdentity))
         return render_materials(layout or snapshot.layout, snapshot.sources, identity.name)
+
+    def witnessed(self, chat_id: str, witnessed: set[int], extra: list[tuple[str, str]]) -> str:
+        """One role's memory: the assembled layout cut to the rounds it saw, merged with its own dated lines."""
+        snapshot = self.snapshot(chat_id)
+        identity = self.repository.get(UserIdentity, self.repository.owner_id(chat_id, UserIdentity))
+        return render_dated(witnessed_layout(snapshot.layout, snapshot.sources, witnessed), snapshot.sources,
+                            extra, identity.name)
 
     def timeline(self, chat_id: str) -> ChatMemory:
         snapshot = self.snapshot(chat_id)

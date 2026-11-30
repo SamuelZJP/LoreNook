@@ -8,7 +8,7 @@ from backend.schemas.common import Contract, Name, NonnegativeInt, PatchContract
 from backend.schemas.presets import PresetRead
 from backend.schemas.models import ModelConfigRead
 
-ModelPurpose = Literal["writing", "state_update", "round_summary", "episode_summary"]
+ModelPurpose = Literal["writing", "world", "role", "arbiter", "round_summary", "episode_summary"]
 
 
 class ChatCreate(Contract):

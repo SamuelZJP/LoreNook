@@ -349,7 +349,7 @@ export interface paths {
         patch: operations["update_api_chat_templates__template_id__patch"];
         trace?: never;
     };
-    "/api/characters/{owner_id}/definitions": {
+    "/api/characters/{character_id}/definitions": {
         parameters: {
             query?: never;
             header?: never;
@@ -357,17 +357,17 @@ export interface paths {
             cookie?: never;
         };
         /** List Definitions */
-        get: operations["list_definitions_api_characters__owner_id__definitions_get"];
+        get: operations["list_definitions_api_characters__character_id__definitions_get"];
         put?: never;
         /** Create Definition */
-        post: operations["create_definition_api_characters__owner_id__definitions_post"];
+        post: operations["create_definition_api_characters__character_id__definitions_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/characters/{owner_id}/definitions/reorder": {
+    "/api/characters/{character_id}/definitions/reorder": {
         parameters: {
             query?: never;
             header?: never;
@@ -376,7 +376,7 @@ export interface paths {
         };
         get?: never;
         /** Reorder Definitions */
-        put: operations["reorder_definitions_api_characters__owner_id__definitions_reorder_put"];
+        put: operations["reorder_definitions_api_characters__character_id__definitions_reorder_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -384,7 +384,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/characters/{owner_id}/definitions/{definition_id}": {
+    "/api/characters/{character_id}/definitions/{definition_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -392,18 +392,18 @@ export interface paths {
             cookie?: never;
         };
         /** Read Definition */
-        get: operations["read_definition_api_characters__owner_id__definitions__definition_id__get"];
+        get: operations["read_definition_api_characters__character_id__definitions__definition_id__get"];
         put?: never;
         post?: never;
         /** Delete Definition */
-        delete: operations["delete_definition_api_characters__owner_id__definitions__definition_id__delete"];
+        delete: operations["delete_definition_api_characters__character_id__definitions__definition_id__delete"];
         options?: never;
         head?: never;
         /** Update Definition */
-        patch: operations["update_definition_api_characters__owner_id__definitions__definition_id__patch"];
+        patch: operations["update_definition_api_characters__character_id__definitions__definition_id__patch"];
         trace?: never;
     };
-    "/api/user-identities/{owner_id}/definitions": {
+    "/api/user-identities/{identity_id}/definitions": {
         parameters: {
             query?: never;
             header?: never;
@@ -411,17 +411,17 @@ export interface paths {
             cookie?: never;
         };
         /** List Definitions */
-        get: operations["list_definitions_api_user_identities__owner_id__definitions_get"];
+        get: operations["list_definitions_api_user_identities__identity_id__definitions_get"];
         put?: never;
         /** Create Definition */
-        post: operations["create_definition_api_user_identities__owner_id__definitions_post"];
+        post: operations["create_definition_api_user_identities__identity_id__definitions_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/user-identities/{owner_id}/definitions/reorder": {
+    "/api/user-identities/{identity_id}/definitions/reorder": {
         parameters: {
             query?: never;
             header?: never;
@@ -430,7 +430,7 @@ export interface paths {
         };
         get?: never;
         /** Reorder Definitions */
-        put: operations["reorder_definitions_api_user_identities__owner_id__definitions_reorder_put"];
+        put: operations["reorder_definitions_api_user_identities__identity_id__definitions_reorder_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -438,7 +438,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/user-identities/{owner_id}/definitions/{definition_id}": {
+    "/api/user-identities/{identity_id}/definitions/{definition_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -446,18 +446,18 @@ export interface paths {
             cookie?: never;
         };
         /** Read Definition */
-        get: operations["read_definition_api_user_identities__owner_id__definitions__definition_id__get"];
+        get: operations["read_definition_api_user_identities__identity_id__definitions__definition_id__get"];
         put?: never;
         post?: never;
         /** Delete Definition */
-        delete: operations["delete_definition_api_user_identities__owner_id__definitions__definition_id__delete"];
+        delete: operations["delete_definition_api_user_identities__identity_id__definitions__definition_id__delete"];
         options?: never;
         head?: never;
         /** Update Definition */
-        patch: operations["update_definition_api_user_identities__owner_id__definitions__definition_id__patch"];
+        patch: operations["update_definition_api_user_identities__identity_id__definitions__definition_id__patch"];
         trace?: never;
     };
-    "/api/chats/{owner_id}/character/definitions": {
+    "/api/chats/{chat_id}/character/definitions": {
         parameters: {
             query?: never;
             header?: never;
@@ -465,17 +465,17 @@ export interface paths {
             cookie?: never;
         };
         /** List Definitions */
-        get: operations["list_definitions_api_chats__owner_id__character_definitions_get"];
+        get: operations["list_definitions_api_chats__chat_id__character_definitions_get"];
         put?: never;
         /** Create Definition */
-        post: operations["create_definition_api_chats__owner_id__character_definitions_post"];
+        post: operations["create_definition_api_chats__chat_id__character_definitions_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/chats/{owner_id}/character/definitions/reorder": {
+    "/api/chats/{chat_id}/character/definitions/reorder": {
         parameters: {
             query?: never;
             header?: never;
@@ -484,7 +484,7 @@ export interface paths {
         };
         get?: never;
         /** Reorder Definitions */
-        put: operations["reorder_definitions_api_chats__owner_id__character_definitions_reorder_put"];
+        put: operations["reorder_definitions_api_chats__chat_id__character_definitions_reorder_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -492,7 +492,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/chats/{owner_id}/character/definitions/{definition_id}": {
+    "/api/chats/{chat_id}/character/definitions/{definition_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -500,18 +500,18 @@ export interface paths {
             cookie?: never;
         };
         /** Read Definition */
-        get: operations["read_definition_api_chats__owner_id__character_definitions__definition_id__get"];
+        get: operations["read_definition_api_chats__chat_id__character_definitions__definition_id__get"];
         put?: never;
         post?: never;
         /** Delete Definition */
-        delete: operations["delete_definition_api_chats__owner_id__character_definitions__definition_id__delete"];
+        delete: operations["delete_definition_api_chats__chat_id__character_definitions__definition_id__delete"];
         options?: never;
         head?: never;
         /** Update Definition */
-        patch: operations["update_definition_api_chats__owner_id__character_definitions__definition_id__patch"];
+        patch: operations["update_definition_api_chats__chat_id__character_definitions__definition_id__patch"];
         trace?: never;
     };
-    "/api/chats/{owner_id}/user-identity/definitions": {
+    "/api/chats/{chat_id}/user-identity/definitions": {
         parameters: {
             query?: never;
             header?: never;
@@ -519,17 +519,17 @@ export interface paths {
             cookie?: never;
         };
         /** List Definitions */
-        get: operations["list_definitions_api_chats__owner_id__user_identity_definitions_get"];
+        get: operations["list_definitions_api_chats__chat_id__user_identity_definitions_get"];
         put?: never;
         /** Create Definition */
-        post: operations["create_definition_api_chats__owner_id__user_identity_definitions_post"];
+        post: operations["create_definition_api_chats__chat_id__user_identity_definitions_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/chats/{owner_id}/user-identity/definitions/reorder": {
+    "/api/chats/{chat_id}/user-identity/definitions/reorder": {
         parameters: {
             query?: never;
             header?: never;
@@ -538,7 +538,7 @@ export interface paths {
         };
         get?: never;
         /** Reorder Definitions */
-        put: operations["reorder_definitions_api_chats__owner_id__user_identity_definitions_reorder_put"];
+        put: operations["reorder_definitions_api_chats__chat_id__user_identity_definitions_reorder_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -546,7 +546,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/chats/{owner_id}/user-identity/definitions/{definition_id}": {
+    "/api/chats/{chat_id}/user-identity/definitions/{definition_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -554,15 +554,15 @@ export interface paths {
             cookie?: never;
         };
         /** Read Definition */
-        get: operations["read_definition_api_chats__owner_id__user_identity_definitions__definition_id__get"];
+        get: operations["read_definition_api_chats__chat_id__user_identity_definitions__definition_id__get"];
         put?: never;
         post?: never;
         /** Delete Definition */
-        delete: operations["delete_definition_api_chats__owner_id__user_identity_definitions__definition_id__delete"];
+        delete: operations["delete_definition_api_chats__chat_id__user_identity_definitions__definition_id__delete"];
         options?: never;
         head?: never;
         /** Update Definition */
-        patch: operations["update_definition_api_chats__owner_id__user_identity_definitions__definition_id__patch"];
+        patch: operations["update_definition_api_chats__chat_id__user_identity_definitions__definition_id__patch"];
         trace?: never;
     };
     "/api/chats/{chat_id}/definitions/resolve": {
@@ -946,23 +946,6 @@ export interface paths {
         get: operations["read_schema_api_chats__chat_id__state_schema_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/chats/{chat_id}/rounds/{round_id}/state-update": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Update */
-        post: operations["update_api_chats__chat_id__rounds__round_id__state_update_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1814,7 +1797,7 @@ export interface components {
              * Expected Step
              * @enum {string}
              */
-            expected_step: "state_update" | "round_summary" | "episode_decision" | "episode_summary";
+            expected_step: "world_update" | "role_update" | "arbitration" | "round_summary" | "episode_decision" | "episode_summary";
         };
         /** BuiltRequest */
         BuiltRequest: {
@@ -1915,6 +1898,13 @@ export interface components {
              * @default 0
              */
             state_script_history: number;
+            /** Roles */
+            roles?: string[];
+            /**
+             * Role Memory Limit
+             * @default 5
+             */
+            role_memory_limit: number;
         };
         /** CharacterPatch */
         CharacterPatch: {
@@ -1940,6 +1930,10 @@ export interface components {
             state_script?: string | null;
             /** State Script History */
             state_script_history?: number | null;
+            /** Roles */
+            roles?: string[] | null;
+            /** Role Memory Limit */
+            role_memory_limit?: number | null;
         };
         /** CharacterRead */
         CharacterRead: {
@@ -1983,6 +1977,13 @@ export interface components {
              * @default 0
              */
             state_script_history: number;
+            /** Roles */
+            roles?: string[];
+            /**
+             * Role Memory Limit
+             * @default 5
+             */
+            role_memory_limit: number;
             /** Id */
             id: string;
             /** Chat Id */
@@ -2224,6 +2225,8 @@ export interface components {
             has_template: boolean;
             /** Content */
             content: string;
+            /** Role */
+            role?: string | null;
         };
         /** DefinitionPatch */
         DefinitionPatch: {
@@ -2235,6 +2238,8 @@ export interface components {
             has_template?: boolean | null;
             /** Content */
             content?: string | null;
+            /** Role */
+            role?: string | null;
         };
         /** DefinitionRead */
         DefinitionRead: {
@@ -2255,6 +2260,8 @@ export interface components {
             has_template: boolean;
             /** Content */
             content: string;
+            /** Role */
+            role?: string | null;
             /** Id */
             id: string;
             /** Character Id */
@@ -2883,6 +2890,8 @@ export interface components {
             order: number;
             /** Content */
             content: string;
+            /** Role */
+            role?: string | null;
         };
         /** RoundRead */
         RoundRead: {
@@ -2902,7 +2911,7 @@ export interface components {
              * Archive Step
              * @enum {string}
              */
-            archive_step: "state_update" | "round_summary" | "episode_decision" | "episode_summary" | "complete";
+            archive_step: "world_update" | "role_update" | "arbitration" | "round_summary" | "episode_decision" | "episode_summary" | "complete";
             /** Archive Error */
             archive_error: string | null;
             /** Episode Required */
@@ -3074,18 +3083,6 @@ export interface components {
             content: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
-        };
-        /** StateUpdateResult */
-        StateUpdateResult: {
-            /** Chat Id */
-            chat_id: string;
-            /** Round Id */
-            round_id: string;
-            /** Archive Step */
-            archive_step: string;
-            state: components["schemas"]["StateRead"];
-            /** Skipped Operations */
-            skipped_operations: number;
         };
         /**
          * StatusBar
@@ -4130,12 +4127,12 @@ export interface operations {
             };
         };
     };
-    list_definitions_api_characters__owner_id__definitions_get: {
+    list_definitions_api_characters__character_id__definitions_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                character_id: string;
             };
             cookie?: never;
         };
@@ -4161,12 +4158,12 @@ export interface operations {
             };
         };
     };
-    create_definition_api_characters__owner_id__definitions_post: {
+    create_definition_api_characters__character_id__definitions_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                character_id: string;
             };
             cookie?: never;
         };
@@ -4196,12 +4193,12 @@ export interface operations {
             };
         };
     };
-    reorder_definitions_api_characters__owner_id__definitions_reorder_put: {
+    reorder_definitions_api_characters__character_id__definitions_reorder_put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                character_id: string;
             };
             cookie?: never;
         };
@@ -4231,12 +4228,12 @@ export interface operations {
             };
         };
     };
-    read_definition_api_characters__owner_id__definitions__definition_id__get: {
+    read_definition_api_characters__character_id__definitions__definition_id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                character_id: string;
                 definition_id: string;
             };
             cookie?: never;
@@ -4263,12 +4260,12 @@ export interface operations {
             };
         };
     };
-    delete_definition_api_characters__owner_id__definitions__definition_id__delete: {
+    delete_definition_api_characters__character_id__definitions__definition_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                character_id: string;
                 definition_id: string;
             };
             cookie?: never;
@@ -4293,12 +4290,12 @@ export interface operations {
             };
         };
     };
-    update_definition_api_characters__owner_id__definitions__definition_id__patch: {
+    update_definition_api_characters__character_id__definitions__definition_id__patch: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                character_id: string;
                 definition_id: string;
             };
             cookie?: never;
@@ -4329,12 +4326,12 @@ export interface operations {
             };
         };
     };
-    list_definitions_api_user_identities__owner_id__definitions_get: {
+    list_definitions_api_user_identities__identity_id__definitions_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                identity_id: string;
             };
             cookie?: never;
         };
@@ -4360,12 +4357,12 @@ export interface operations {
             };
         };
     };
-    create_definition_api_user_identities__owner_id__definitions_post: {
+    create_definition_api_user_identities__identity_id__definitions_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                identity_id: string;
             };
             cookie?: never;
         };
@@ -4395,12 +4392,12 @@ export interface operations {
             };
         };
     };
-    reorder_definitions_api_user_identities__owner_id__definitions_reorder_put: {
+    reorder_definitions_api_user_identities__identity_id__definitions_reorder_put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                identity_id: string;
             };
             cookie?: never;
         };
@@ -4430,12 +4427,12 @@ export interface operations {
             };
         };
     };
-    read_definition_api_user_identities__owner_id__definitions__definition_id__get: {
+    read_definition_api_user_identities__identity_id__definitions__definition_id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                identity_id: string;
                 definition_id: string;
             };
             cookie?: never;
@@ -4462,12 +4459,12 @@ export interface operations {
             };
         };
     };
-    delete_definition_api_user_identities__owner_id__definitions__definition_id__delete: {
+    delete_definition_api_user_identities__identity_id__definitions__definition_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                identity_id: string;
                 definition_id: string;
             };
             cookie?: never;
@@ -4492,12 +4489,12 @@ export interface operations {
             };
         };
     };
-    update_definition_api_user_identities__owner_id__definitions__definition_id__patch: {
+    update_definition_api_user_identities__identity_id__definitions__definition_id__patch: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                identity_id: string;
                 definition_id: string;
             };
             cookie?: never;
@@ -4528,12 +4525,12 @@ export interface operations {
             };
         };
     };
-    list_definitions_api_chats__owner_id__character_definitions_get: {
+    list_definitions_api_chats__chat_id__character_definitions_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                chat_id: string;
             };
             cookie?: never;
         };
@@ -4559,12 +4556,12 @@ export interface operations {
             };
         };
     };
-    create_definition_api_chats__owner_id__character_definitions_post: {
+    create_definition_api_chats__chat_id__character_definitions_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                chat_id: string;
             };
             cookie?: never;
         };
@@ -4594,12 +4591,12 @@ export interface operations {
             };
         };
     };
-    reorder_definitions_api_chats__owner_id__character_definitions_reorder_put: {
+    reorder_definitions_api_chats__chat_id__character_definitions_reorder_put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                chat_id: string;
             };
             cookie?: never;
         };
@@ -4629,12 +4626,12 @@ export interface operations {
             };
         };
     };
-    read_definition_api_chats__owner_id__character_definitions__definition_id__get: {
+    read_definition_api_chats__chat_id__character_definitions__definition_id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                chat_id: string;
                 definition_id: string;
             };
             cookie?: never;
@@ -4661,12 +4658,12 @@ export interface operations {
             };
         };
     };
-    delete_definition_api_chats__owner_id__character_definitions__definition_id__delete: {
+    delete_definition_api_chats__chat_id__character_definitions__definition_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                chat_id: string;
                 definition_id: string;
             };
             cookie?: never;
@@ -4691,12 +4688,12 @@ export interface operations {
             };
         };
     };
-    update_definition_api_chats__owner_id__character_definitions__definition_id__patch: {
+    update_definition_api_chats__chat_id__character_definitions__definition_id__patch: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                chat_id: string;
                 definition_id: string;
             };
             cookie?: never;
@@ -4727,12 +4724,12 @@ export interface operations {
             };
         };
     };
-    list_definitions_api_chats__owner_id__user_identity_definitions_get: {
+    list_definitions_api_chats__chat_id__user_identity_definitions_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                chat_id: string;
             };
             cookie?: never;
         };
@@ -4758,12 +4755,12 @@ export interface operations {
             };
         };
     };
-    create_definition_api_chats__owner_id__user_identity_definitions_post: {
+    create_definition_api_chats__chat_id__user_identity_definitions_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                chat_id: string;
             };
             cookie?: never;
         };
@@ -4793,12 +4790,12 @@ export interface operations {
             };
         };
     };
-    reorder_definitions_api_chats__owner_id__user_identity_definitions_reorder_put: {
+    reorder_definitions_api_chats__chat_id__user_identity_definitions_reorder_put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                chat_id: string;
             };
             cookie?: never;
         };
@@ -4828,12 +4825,12 @@ export interface operations {
             };
         };
     };
-    read_definition_api_chats__owner_id__user_identity_definitions__definition_id__get: {
+    read_definition_api_chats__chat_id__user_identity_definitions__definition_id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                chat_id: string;
                 definition_id: string;
             };
             cookie?: never;
@@ -4860,12 +4857,12 @@ export interface operations {
             };
         };
     };
-    delete_definition_api_chats__owner_id__user_identity_definitions__definition_id__delete: {
+    delete_definition_api_chats__chat_id__user_identity_definitions__definition_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                chat_id: string;
                 definition_id: string;
             };
             cookie?: never;
@@ -4890,12 +4887,12 @@ export interface operations {
             };
         };
     };
-    update_definition_api_chats__owner_id__user_identity_definitions__definition_id__patch: {
+    update_definition_api_chats__chat_id__user_identity_definitions__definition_id__patch: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                owner_id: string;
+                chat_id: string;
                 definition_id: string;
             };
             cookie?: never;
@@ -6043,38 +6040,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StateDisplaySchema"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_api_chats__chat_id__rounds__round_id__state_update_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                chat_id: string;
-                round_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StateUpdateResult"];
                 };
             };
             /** @description Validation Error */

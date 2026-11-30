@@ -2,10 +2,11 @@
 import { computed } from 'vue'
 import { Check, Loader2, AlertCircle, Circle, RotateCw, RefreshCw } from 'lucide-vue-next'
 import type { RoundFlow } from '@/composables/roundFlow'
-import { STEP_LABELS, STEP_ORDER } from '@/lib/archive'
+import { ROLE_STEPS, STEP_LABELS, STEP_ORDER } from '@/lib/archive'
 import ErrorBox from '../ErrorBox.vue'
 
-const props = defineProps<{ flow: RoundFlow }>()
+/** `hasRoles`: the chat's world card has main roles, so the role and arbiter steps run. */
+const props = defineProps<{ flow: RoundFlow; hasRoles: boolean }>()
 const round = computed(() => props.flow.latestRound.value)
 const phase = computed(() => props.flow.phase.value)
 const err = computed(() => props.flow.error.value)
@@ -16,7 +17,9 @@ const steps = computed(() => {
   if (!r) return []
   const current = STEP_ORDER.indexOf(r.archive_step)
   const includeEpisode = r.episode_required !== false || r.archive_step === 'episode_summary'
-  return STEP_ORDER.filter((s) => s !== 'complete' && (s !== 'episode_summary' || includeEpisode)).map((s) => {
+  const includeRoles = props.hasRoles || ROLE_STEPS.includes(r.archive_step)
+  return STEP_ORDER.filter((s) => s !== 'complete' && (s !== 'episode_summary' || includeEpisode)
+    && (!ROLE_STEPS.includes(s) || includeRoles)).map((s) => {
     const i = STEP_ORDER.indexOf(s)
     let status: 'done' | 'current' | 'todo' = i < current ? 'done' : i === current ? 'current' : 'todo'
     if (r.archive_step === 'complete') status = 'done'

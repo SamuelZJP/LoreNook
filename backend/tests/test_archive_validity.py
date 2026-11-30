@@ -5,6 +5,8 @@ import json
 import httpx
 import pytest
 
+from backend.workflows.world_update import run_world_update
+
 from backend.repository.models import Character, Round
 from backend.repository.archive import ArchiveRepository
 from backend.repository.queries import Repository
@@ -165,15 +167,17 @@ def test_state_json_types_and_array_order_are_real_changes(database, state_round
         repo.get(Character, character_id).state_schema = ""
         state = repo.latest_state(character_id)
         state.content = state.content | {"测试": old}
-    async def scenario(client):
-        result = await client.post(f"/api/chats/{chat_id}/rounds/{rid}/state-update")
-        assert result.status_code == 200, result.text
-        assert json.dumps(result.json()["state"]["content"]["测试"]) == json.dumps(new)
-    run_api(database, scenario, llm_transport=httpx.MockTransport(lambda request: httpx.Response(200, json=patch_response([
+    client = ModelClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=patch_response([
         {"op": "replace", "path": "/测试", "value": new}]))))
+    try:
+        run_world_update(database, client, chat_id, rid)
+    finally:
+        client.close()
+    with database.read() as session:
+        assert json.dumps(Repository(session).state_for_round(chat_id, rid).content["测试"]) == json.dumps(new)
 
 
-@pytest.mark.parametrize("step,error_type", [("state_update", "StateUpdateError"),
+@pytest.mark.parametrize("step,error_type", [("world_update", "StateUpdateError"),
     ("round_summary", "RoundSummaryError"), ("episode_summary", "EpisodeSummaryError")])
 def test_invalid_content_records_workflow_failure_and_retry_attempt(database, archive_chat, tmp_path, step, error_type):
     previous = seed_history(database, archive_chat) if step == "episode_summary" else []
@@ -184,8 +188,8 @@ def test_invalid_content_records_workflow_failure_and_retry_attempt(database, ar
         if step_of(request) == step and not failed:
             failed = True
             calls.append(step)
-            if step == "state_update":
-                return httpx.Response(200, json=patch_response([]))
+            if step == "world_update":
+                return response("没有 JSONPatch 标签的回答")
             return response(json.dumps({"title": "事件", "summary": "略"}) if step == "episode_summary" else "略")
         return good(request)
     client = ModelClient(transport=httpx.MockTransport(handler), recording_directory=tmp_path)

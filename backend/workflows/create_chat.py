@@ -3,9 +3,9 @@
 from collections.abc import Callable, Iterable
 from copy import deepcopy
 
-from backend.modules.characters.service import CharacterService
+from backend.modules.characters.service import CharacterService, initial_state
 from backend.modules.chats.service import ChatService
-from backend.modules.state.initial import InitialStateFactory, build_initial_state
+from backend.modules.state.initial import InitialStateFactory
 from backend.modules.state.schema import python_initial_state
 from backend.modules.users.service import IdentityService
 from backend.repository.database import Database
@@ -49,7 +49,8 @@ def create_chat(
         for purpose, source_id in payload.model_bindings.items():
             repository.add(ChatModelBinding(chat_id=chat.id, purpose=purpose, model_config_id=configs[source_id]))
 
-        state = build_initial_state(initial_state_factory, character.state_schema, character.scenes[0].initial_state)
+        state = initial_state(initial_state_factory, character.state_schema, character.scenes[0].initial_state,
+                              character.roles)
         repository.add(StateSnapshot(chat_id=chat.id, character_id=character.id, content=state))
         for listener in on_created:
             listener(session, chat.id, payload)

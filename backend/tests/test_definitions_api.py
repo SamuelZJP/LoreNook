@@ -95,8 +95,8 @@ def test_resolve_http_returns_both_groups_or_one_identified_error(database, chat
         assert response.status_code == 200, response.text
         result = response.json()
         assert result["chat_id"] == chat[0] and result["state_snapshot_id"]
-        assert result["character_definitions"] == [{"id": character.id, "order": 0, "content": "16"}]
-        assert result["user_definitions"] == [{"id": user.id, "order": 0, "content": "2026-10-19"}]
+        assert result["character_definitions"] == [{"id": character.id, "order": 0, "content": "16", "role": None}]
+        assert result["user_definitions"] == [{"id": user.id, "order": 0, "content": "2026-10-19", "role": None}]
         definition_url = f"/api/chats/{chat[0]}/user-identity/definitions/{user.id}"
         assert (await client.patch(definition_url, json={"content": "first\n{{ state['missing'] }}"})).status_code == 200
         failed = await client.post(path)

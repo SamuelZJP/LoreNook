@@ -61,7 +61,7 @@ def request_data(sources):
         writing_preset_ids=[sources["extra_preset_id"], sources["writing_preset_id"], sources["extra_preset_id"]],
         model_config_ids=[sources["extra_model_id"], sources["model_id"]],
         model_bindings={purpose: sources["model_id"] for purpose in (
-            "writing", "state_update", "round_summary", "episode_summary"
+            "writing", "world", "round_summary", "episode_summary"
         )},
         recent_rounds=3, min_summaries=4,
     )

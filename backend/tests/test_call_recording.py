@@ -125,7 +125,7 @@ def test_archive_records_all_purposes_and_persisted_round(database, archive_chat
         client.close()
     assert progress.round.archive_step == "complete"
     rows = metadata(tmp_path)
-    assert [r["purpose"] for r in rows] == ["state_update", "round_summary", "episode_summary"]
+    assert [r["purpose"] for r in rows] == ["world_update", "round_summary", "episode_summary"]
     assert len(calls) == len(rows) == 3
     for row in rows:
         assert row["chat_id"] == archive_chat and row["round_id"] == progress.round.id

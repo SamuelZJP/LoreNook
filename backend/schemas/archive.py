@@ -5,8 +5,12 @@ from backend.schemas.chats import StateRead
 from backend.schemas.common import Contract, Name
 from backend.schemas.episode_summary import EpisodeRead
 
-PendingStep = Literal["state_update", "round_summary", "episode_decision", "episode_summary"]
-ArchiveStep = Literal["state_update", "round_summary", "episode_decision", "episode_summary", "complete"]
+PendingStep = Literal["world_update", "role_update", "arbitration", "round_summary", "episode_decision",
+                      "episode_summary"]
+ArchiveStep = Literal["world_update", "role_update", "arbitration", "round_summary", "episode_decision",
+                      "episode_summary", "complete"]
+# Steps before the round's state is saved.
+ENGINE_STEPS = ("world_update", "role_update", "arbitration")
 
 
 class ArchiveConfirm(Contract):

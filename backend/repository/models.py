@@ -112,6 +112,11 @@ class Character(Owned, Identified, Timestamped, Base):
     state_update_rules: Mapped[str] = mapped_column(Text, default="", server_default="")
     state_script: Mapped[str] = mapped_column(Text, default="", server_default="")
     state_script_history: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Main roles: each name is a top-level state key simulated by its own isolated model call.
+    roles: Mapped[list[str]] = mapped_column(JSON(none_as_null=True), default=list, server_default="[]")
+    # How many unimportant memories a role keeps; important ones are never forgotten.
+    role_memory_limit: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    # Checked by the schemas: a constraint here would rebuild a table many others cascade from.
     __table_args__ = (UniqueConstraint("id", "chat_id"),)
 
 
@@ -158,6 +163,8 @@ class Definition(Identified, Base):
         Boolean(create_constraint=True, name="template_bool"), default=False, server_default="0"
     )
     content: Mapped[str] = mapped_column(Text)
+    # A world card's entry belongs to one of its roles by name, or to the whole world when empty.
+    role: Mapped[str | None] = mapped_column(Text)
     __table_args__ = (
         CheckConstraint(
             "(character_id IS NOT NULL AND user_identity_id IS NULL) OR "
@@ -207,7 +214,7 @@ class ChatModelBinding(Base):
             ["model_config_id", "chat_id"], ["model_configs.id", "model_configs.chat_id"],
             ondelete="CASCADE",
         ),
-        CheckConstraint("purpose IN ('writing', 'state_update', 'round_summary', 'episode_summary')",
+        CheckConstraint("purpose IN ('writing', 'world', 'role', 'arbiter', 'round_summary', 'episode_summary')",
                         name="valid_purpose"),
     )
 
@@ -219,7 +226,7 @@ class Round(Identified, Timestamped, Base):
     user_input: Mapped[str] = mapped_column(Text)
     ai_output: Mapped[str] = mapped_column(Text)
     summary: Mapped[str | None] = mapped_column(Text)
-    archive_step: Mapped[str] = mapped_column(String(32), default="state_update", server_default="state_update")
+    archive_step: Mapped[str] = mapped_column(String(32), default="world_update", server_default="world_update")
     archive_error: Mapped[str | None] = mapped_column(Text)
     episode_required: Mapped[bool | None] = mapped_column(Boolean(create_constraint=True, name="required_bool"))
     episode_start_round_id: Mapped[str | None] = mapped_column(String(36))
@@ -228,8 +235,8 @@ class Round(Identified, Timestamped, Base):
         UniqueConstraint("chat_id", "round_no"),
         UniqueConstraint("id", "chat_id"),
         CheckConstraint("round_no >= 1", name="positive_number"),
-        CheckConstraint("archive_step IN ('state_update', 'round_summary', 'episode_decision', "
-                        "'episode_summary', 'complete')", name="valid_step"),
+        CheckConstraint("archive_step IN ('world_update', 'role_update', 'arbitration', 'round_summary', "
+                        "'episode_decision', 'episode_summary', 'complete')", name="valid_step"),
         CheckConstraint(
             "(episode_required IS NULL AND episode_start_round_id IS NULL AND episode_end_round_id IS NULL) OR "
             "(episode_required IS NOT NULL AND episode_required = 0 AND episode_start_round_id IS NULL AND episode_end_round_id IS NULL) OR "
@@ -267,6 +274,19 @@ class StateSnapshot(Identified, Timestamped, Base):
         CheckConstraint("json_valid(content) AND json_type(content) = 'object'", name="state_object"),
         Index("uq_state_snapshots_initial", "character_id", unique=True,
               sqlite_where=text("round_id IS NULL")),
+    )
+
+
+class ArchivePart(Base):
+    """An engine step's partial result for the pending round: `world` (the whole state after the world
+    update) or a role's name (that role's new field). Removed once the round's state is saved."""
+    __tablename__ = "archive_parts"
+    chat_id: Mapped[str] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"))
+    round_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    part: Mapped[str] = mapped_column(Text, primary_key=True)
+    content: Mapped[Any] = mapped_column(JSON(none_as_null=True))
+    __table_args__ = (
+        ForeignKeyConstraint(["round_id", "chat_id"], ["rounds.id", "rounds.chat_id"], ondelete="CASCADE"),
     )
 
 

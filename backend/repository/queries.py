@@ -6,7 +6,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, aliased
 
 from backend.repository.models import (
-    Base, Character, CharacterScene, Chat, ChatModelBinding, ChatTemplate, Definition, Episode, MediaFile, ModelConfig, Round,
+    ArchivePart, Base, Character, CharacterScene, Chat, ChatModelBinding, ChatTemplate, Definition, Episode, MediaFile, ModelConfig, Round,
     StateSnapshot, UserIdentity, WritingPreset,
 )
 from backend.shared.errors import ConflictError, NotFoundError
@@ -159,6 +159,18 @@ class Repository:
         return dict(self.session.execute(select(
             StateSnapshot.round_id, StateSnapshot.content["世界"],
         ).where(StateSnapshot.chat_id == chat_id, StateSnapshot.round_id.is_not(None))).all())
+
+    def presence(self, chat_id: str, name: str) -> dict[int, bool]:
+        """Whether `<name>.在场` is true in the state each round ended in, by round number; the initial state is 0."""
+        # The whole object keeps JSON types; SQLite would extract a boolean as 1 or 0.
+        rows = self.session.execute(
+            select(Round.round_no, StateSnapshot.content[name]).select_from(StateSnapshot)
+            .outerjoin(Round, StateSnapshot.round_id == Round.id).where(StateSnapshot.chat_id == chat_id))
+        return {number or 0: isinstance(field, dict) and field.get("在场") is True for number, field in rows}
+
+    def archive_parts(self, round_id: str) -> dict[str, object]:
+        return {part.part: part.content for part in self.session.scalars(
+            select(ArchivePart).where(ArchivePart.round_id == round_id))}
 
     def round_dates(self, chat_id: str, round_ids: list[str]) -> dict:
         if not round_ids:

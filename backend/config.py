@@ -21,7 +21,6 @@ class Settings:
     sqlite_busy_timeout_ms: int = 5000
     llm_max_response_bytes: int = 8 * 1024 * 1024
     llm_recording_directory: str | None = field(default_factory=lambda: os.getenv("LORENOOK_LLM_RECORDING_DIRECTORY"))
-    state_recent_summaries: int = 3
     round_summary_recent_summaries: int = 3
     media_directory: str = field(default_factory=lambda: os.getenv("LORENOOK_MEDIA_DIRECTORY", "data/media"))
     image_directory: str = field(default_factory=lambda: os.getenv("LORENOOK_IMAGE_DIRECTORY", "data/images"))

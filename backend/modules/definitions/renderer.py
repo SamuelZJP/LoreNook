@@ -74,7 +74,8 @@ class DefinitionRenderer:
         state_copy = deepcopy(state)
 
         def group(definitions):
-            return [ResolvedDefinition(id=item.id, order=item.order, content=self._render(item, state_copy, user_name, character_name))
+            return [ResolvedDefinition(id=item.id, order=item.order, role=item.role,
+                                       content=self._render(item, state_copy, user_name, character_name))
                     for item in sorted(definitions, key=lambda item: (item.order, item.id)) if item.enabled]
 
         return ResolvedDefinitions(

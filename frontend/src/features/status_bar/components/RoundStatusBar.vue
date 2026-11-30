@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasState } from '@/lib/archive'
 import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import type { RoundRead } from '@/api/endpoints'
@@ -11,7 +12,7 @@ import StatusBarFrame from './StatusBarFrame.vue'
 const props = defineProps<{ round: RoundRead }>()
 const s = useChatStatusBar()
 const latest = computed(() => props.round.id === s.latestId.value)
-const shown = computed(() => s.active.value && props.round.archive_step !== 'state_update' && s.isOpen(props.round.id))
+const shown = computed(() => s.active.value && hasState(props.round) && s.isOpen(props.round.id))
 
 // An earlier round's state never changes from the chat view, so it is read once.
 const earlier = useQuery({

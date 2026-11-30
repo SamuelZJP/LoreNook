@@ -12,14 +12,15 @@ from backend.schemas.episode_summary import EpisodeRead
 from backend.shared.content import extract_content
 from backend.shared.errors import (
     ArchiveExecutionError, ConflictError, EpisodeDecisionError, EpisodeSummaryError, ModelCallError,
-    ModelConfigurationError, NotFoundError, RoundSummaryError, StateSchemaError, StateUpdateError,
+    ModelConfigurationError, NotFoundError, RoundSummaryError, StateSchemaError, StateScriptError, StateUpdateError, DefinitionTemplateError,
 )
 from backend.workflows.episode_decision import run_episode_decision
 from backend.workflows.episode_summary import run_episode_summary
 from backend.workflows.round_summary import run_round_summary
-from backend.workflows.state_update import run_state_update
+from backend.workflows.world_update import run_arbitration, run_role_update, run_world_update
 
-STEP_ERRORS = (ConflictError, NotFoundError, StateSchemaError, StateUpdateError, RoundSummaryError,
+STEP_ERRORS = (ConflictError, NotFoundError, StateSchemaError, StateScriptError, StateUpdateError,
+               DefinitionTemplateError, RoundSummaryError,
                EpisodeDecisionError, EpisodeSummaryError, ModelCallError, ModelConfigurationError)
 
 
@@ -34,12 +35,15 @@ def read_progress(repository: Repository, chat_id: str, round_id: str) -> Archiv
 
 
 def _run_remaining(database: Database, client: ModelClient, chat_id: str, round_id: str, step: str, *,
-                   validator: StateValidator, state_recent_summaries: int, round_recent_summaries: int) -> ArchiveProgress:
+                   validator: StateValidator, round_recent_summaries: int) -> ArchiveProgress:
     try:
         while step != "complete":
-            if step == "state_update":
-                result = run_state_update(database, client, chat_id, round_id, validator=validator,
-                                          recent_summaries=state_recent_summaries)
+            if step == "world_update":
+                result = run_world_update(database, client, chat_id, round_id, validator=validator)
+            elif step == "role_update":
+                result = run_role_update(database, client, chat_id, round_id)
+            elif step == "arbitration":
+                result = run_arbitration(database, client, chat_id, round_id, validator=validator)
             elif step == "round_summary":
                 result = run_round_summary(database, client, chat_id, round_id,
                                            recent_summaries=round_recent_summaries)
@@ -60,8 +64,7 @@ def _run_remaining(database: Database, client: ModelClient, chat_id: str, round_
 
 
 def confirm_archive(database: Database, client: ModelClient, chat_id: str, confirmation: ArchiveConfirm, *,
-                    validator: StateValidator = validate_state, state_recent_summaries: int = 3,
-                    round_recent_summaries: int = 3) -> ArchiveProgress:
+                    validator: StateValidator = validate_state, round_recent_summaries: int = 3) -> ArchiveProgress:
     extract_content(confirmation.ai_output)
     with database.transaction() as session:
         repository = ArchiveRepository(session)
@@ -77,13 +80,12 @@ def confirm_archive(database: Database, client: ModelClient, chat_id: str, confi
             raise ConflictError("聊天缺少初始或上一回合状态")
         record = repository.create_round(chat_id, confirmation.user_input, confirmation.ai_output)
         round_id = record.id
-    return _run_remaining(database, client, chat_id, round_id, "state_update", validator=validator,
-                          state_recent_summaries=state_recent_summaries, round_recent_summaries=round_recent_summaries)
+    return _run_remaining(database, client, chat_id, round_id, "world_update", validator=validator,
+                          round_recent_summaries=round_recent_summaries)
 
 
 def retry_archive(database: Database, client: ModelClient, chat_id: str, round_id: str, expected_step: str, *,
-                  validator: StateValidator = validate_state, state_recent_summaries: int = 3,
-                  round_recent_summaries: int = 3) -> ArchiveProgress:
+                  validator: StateValidator = validate_state, round_recent_summaries: int = 3) -> ArchiveProgress:
     with database.read() as session:
         repository = Repository(session)
         repository.get(Chat, chat_id)
@@ -94,4 +96,4 @@ def retry_archive(database: Database, client: ModelClient, chat_id: str, round_i
         if header.archive_step != expected_step:
             raise ConflictError("归档步骤已变化，请读取当前归档进度")
     return _run_remaining(database, client, chat_id, round_id, expected_step, validator=validator,
-                          state_recent_summaries=state_recent_summaries, round_recent_summaries=round_recent_summaries)
+                          round_recent_summaries=round_recent_summaries)

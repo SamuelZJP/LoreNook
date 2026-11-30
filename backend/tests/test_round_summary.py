@@ -2,6 +2,9 @@ from copy import deepcopy
 import json
 
 import httpx
+from sqlalchemy import select
+
+from backend.workflows.world_update import run_world_update
 import pytest
 from sqlalchemy import update
 
@@ -161,7 +164,7 @@ def test_preconditions_do_not_call_model(database, summary_round, case, status):
         elif case == "already_saved":
             repo.get(Round, ids["round_id"]).summary = "已保存但未推进"
         elif case == "wrong_step":
-            repo.get(Round, ids["round_id"]).archive_step = "state_update"
+            repo.get(Round, ids["round_id"]).archive_step = "world_update"
         elif case == "unsupported":
             repo.get(ModelConfig, ids["model_id"]).api_type = "other"
     calls = []
@@ -311,13 +314,16 @@ def test_recent_summaries_window_includes_episode_covered_rounds(database, summa
         client.close()
 
 
-def test_state_update_then_summary_uses_newly_generated_state(database, summary_round):
+def test_world_update_then_summary_uses_newly_generated_state(database, summary_round):
     ids = summary_round
     with database.transaction() as session:
         repo = Repository(session)
         repo.delete(repo.get(StateSnapshot, ids["state_id"]))
-        repo.get(Round, ids["round_id"]).archive_step = "state_update"
-        repo.add(ChatModelBinding(chat_id=ids["chat_id"], purpose="state_update", model_config_id=ids["model_id"]))
+        repo.get(Round, ids["round_id"]).archive_step = "world_update"
+        repo.add(ChatModelBinding(chat_id=ids["chat_id"], purpose="world", model_config_id=ids["model_id"]))
+        # The world model renders world entries; this fixture's broken template is only for the summary.
+        for definition in session.scalars(select(Definition)):
+            definition.enabled = False
     calls = []
     def handler(request):
         body = json.loads(request.content)
@@ -335,12 +341,15 @@ def test_state_update_then_summary_uses_newly_generated_state(database, summary_
         assert "时间: 09:30" in prompt and "地点: 教室" in prompt
         assert body["generationConfig"]["responseMimeType"] == "text/plain"
         return httpx.Response(200, json=text_response())
+    transport = httpx.MockTransport(handler)
+    client = ModelClient(transport=transport)
+    try:
+        assert run_world_update(database, client, ids["chat_id"], ids["round_id"]).archive_step == "round_summary"
+    finally:
+        client.close()
     async def scenario(client):
         root = f"/api/chats/{ids['chat_id']}/rounds/{ids['round_id']}"
-        state = await client.post(root + "/state-update")
-        assert state.status_code == 200 and state.json()["archive_step"] == "round_summary"
         summary = await client.post(root + "/round-summary")
         assert summary.status_code == 200 and summary.json()["archive_step"] == "episode_decision"
-        assert (await client.post(root + "/state-update")).status_code == 409
-    run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
+    run_api(database, scenario, llm_transport=transport)
     assert len(calls) == 2

@@ -102,7 +102,7 @@ def test_generate_and_regenerate_return_unsaved_candidates(database, writing_cha
     assert len(seen) == 2
     for value in seen:
         assert value["memory"] == "" and value["recent_rounds"] == []
-        assert value["character_definitions"] == [{"id": ids["definition_id"], "order": 2, "content": "年龄16"}]
+        assert value["character_definitions"] == [{"id": ids["definition_id"], "order": 2, "content": "年龄16", "role": None}]
         assert value["user_definitions"][0]["content"] == " 用户定义角色\r\n"
         assert value["first_message"] == " 开场身份\r\n" and value["state"]["年龄"] == 16
     assert seen[0]["user_input"] != seen[1]["user_input"]
@@ -172,7 +172,7 @@ def test_failure_stops_at_stage_and_never_writes(database, writing_chat, case, s
     assert database_contents(database) == before
 
 
-@pytest.mark.parametrize("step", ["state_update", "round_summary", "episode_decision", "episode_summary"])
+@pytest.mark.parametrize("step", ["world_update", "round_summary", "episode_decision", "episode_summary"])
 def test_every_unfinished_archive_step_blocks_writing(database, writing_chat, step):
     ids = writing_chat
     with database.transaction() as session:
@@ -182,7 +182,7 @@ def test_every_unfinished_archive_step_blocks_writing(database, writing_chat, st
         repo.save_summary(first.id, "已有摘要")
         repo.save_decision(first.id)
         current = repo.create_round(ids["chat_id"], "归档中", "<content>归档中</content>")
-        if step != "state_update":
+        if step != "world_update":
             repo.save_state(current.id, {"年龄": 17})
         if step in {"episode_decision", "episode_summary"}:
             repo.save_summary(current.id, "归档中摘要")

@@ -8,6 +8,8 @@ class DefinitionPatch(PatchContract):
     enabled: bool | None = None
     has_template: bool | None = None
     content: str | None = None
+    role: str | None = None
+    nullable_fields = frozenset({"role"})
 
 
 class DefinitionReorder(Contract):
@@ -24,6 +26,7 @@ class ResolvedDefinition(Contract):
     id: str
     order: int
     content: str
+    role: str | None = None
 
 
 class ResolvedDefinitions(Contract):

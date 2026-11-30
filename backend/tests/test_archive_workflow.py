@@ -36,7 +36,7 @@ def archive_chat(database, chat):
         repo = Repository(session)
         model = repo.add(ModelConfig(chat_id=chat[0], name="归档模型", api_type="google_generate_content",
                                     base_url="https://provider.test/v1beta", api_key="archive-secret", model="test"))
-        for purpose in ("state_update", "round_summary", "episode_summary"):
+        for purpose in ("world", "round_summary", "episode_summary"):
             repo.add(ChatModelBinding(chat_id=chat[0], purpose=purpose, model_config_id=model.id))
     return chat[0]
 
@@ -47,8 +47,8 @@ def payload(previous=None):
 
 def step_of(request):
     system = json.loads(request.content)["systemInstruction"]["parts"][0]["text"]
-    if "JSON Patch" in system:
-        return "state_update"
+    if "主时空" in system:
+        return "world_update"
     if "连续回合" in system:
         return "episode_summary"
     return "round_summary"
@@ -58,7 +58,7 @@ def successful_handler(calls, *, new_day=False):
     def handler(request):
         step = step_of(request)
         calls.append(step)
-        if step == "state_update":
+        if step == "world_update":
             prompt = json.loads(request.content)["contents"][0]["parts"][0]["text"]
             hour, minute = map(int, re.search(r"时间: ['\"]?(\d{2}):(\d{2})", prompt).groups())
             patch = json.dumps([{"op": "replace", "path": "/世界/日期", "value": "2026-10-20"}] if new_day
@@ -116,13 +116,13 @@ def test_confirmation_runs_all_steps_and_preserves_original_text(database, archi
         assert (await client.get(root + "/rounds")).json() == [record]
         assert (await client.post(root + "/archive", json=payload())).status_code == 409
         retry = root + f"/rounds/{record['id']}/archive/retry"
-        assert (await client.post(retry, json={"expected_step": "state_update"})).status_code == 409
+        assert (await client.post(retry, json={"expected_step": "world_update"})).status_code == 409
         # Explicitly confirming a new candidate must name the completed predecessor.
         second = await client.post(root + "/archive", json=payload(record["id"]))
         assert second.status_code == 201 and second.json()["round"]["round_no"] == 2
         assert [r["round_no"] for r in (await client.get(root + "/rounds")).json()] == [1, 2]
     run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
-    assert calls == ["state_update", "round_summary"] * 2
+    assert calls == ["world_update", "round_summary"] * 2
 
 
 def test_confirmation_generates_episode_only_when_required(database, archive_chat):
@@ -139,10 +139,10 @@ def test_confirmation_generates_episode_only_when_required(database, archive_cha
         assert progress["episode"]["end_round_id"] == previous[-1]
         assert progress["episode"]["created_by_round_id"] == progress["round"]["id"]
     run_api(database, scenario, llm_transport=httpx.MockTransport(successful_handler(calls, new_day=True)))
-    assert calls == ["state_update", "round_summary", "episode_summary"]
+    assert calls == ["world_update", "round_summary", "episode_summary"]
 
 
-@pytest.mark.parametrize("failed_step", ["state_update", "round_summary", "episode_summary"])
+@pytest.mark.parametrize("failed_step", ["world_update", "round_summary", "episode_summary"])
 @pytest.mark.parametrize("failure_kind", ["http", "invalid_content"])
 def test_generation_failure_returns_progress_and_retry_skips_successful_steps(database, archive_chat, failed_step, failure_kind):
     previous = seed_history(database, archive_chat) if failed_step == "episode_summary" else []
@@ -155,8 +155,8 @@ def test_generation_failure_returns_progress_and_retry_skips_successful_steps(da
             failed = True
             calls.append(step)
             if failure_kind == "invalid_content":
-                text = ('<UpdateVariable><Analysis>无变化。</Analysis><JSONPatch>[]</JSONPatch></UpdateVariable>'
-                        if step == "state_update" else json.dumps({"title": "事件", "summary": "略"})
+                text = ('没有 JSONPatch 标签的回答'
+                        if step == "world_update" else json.dumps({"title": "事件", "summary": "略"})
                         if step == "episode_summary" else "略")
                 return response(text)
             return httpx.Response(429, json={"error": "archive-secret"})
@@ -170,7 +170,7 @@ def test_generation_failure_returns_progress_and_retry_skips_successful_steps(da
         rid = record["id"]
         assert record["archive_step"] == failed_step and record["archive_error"]
         assert record["user_input"] == INPUT and record["ai_output"] == OUTPUT
-        assert (progress["state"] is None) == (failed_step == "state_update")
+        assert (progress["state"] is None) == (failed_step == "world_update")
         assert progress["episode"] is None
         assert (await client.get(root + "/archive")).json() == progress
         before_retry = database_contents(database)
@@ -182,7 +182,7 @@ def test_generation_failure_returns_progress_and_retry_skips_successful_steps(da
         final = result.json()
         assert final["round"]["id"] == rid and final["round"]["archive_step"] == "complete"
         assert final["round"]["archive_error"] is None
-        if failed_step != "state_update":
+        if failed_step != "world_update":
             assert final["state"] == progress["state"]
         if failed_step == "episode_summary":
             assert final["round"]["episode_start_round_id"] == record["episode_start_round_id"]
@@ -190,7 +190,7 @@ def test_generation_failure_returns_progress_and_retry_skips_successful_steps(da
             assert final["round"]["summary"] == record["summary"]
         assert len((await client.get(root + "/rounds")).json()) == len(previous) + 1
     run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
-    expected = ["state_update", "round_summary", "episode_summary"] if previous else ["state_update", "round_summary"]
+    expected = ["world_update", "round_summary", "episode_summary"] if previous else ["world_update", "round_summary"]
     index = expected.index(failed_step)
     assert calls == expected[:index + 1] + expected[index:]
 
@@ -220,10 +220,10 @@ def test_decision_failure_preserves_saved_results_then_resume_without_repeating_
         calls.append(step)
         return response('<UpdateVariable><Analysis>跨日。</Analysis><JSONPatch>'
                         '[{"op":"replace","path":"/世界/日期","value":"2026-10-20"}]'
-                        '</JSONPatch></UpdateVariable>' if step == "state_update"
+                        '</JSONPatch></UpdateVariable>' if step == "world_update"
                         else EPISODE if step == "episode_summary" else SUMMARY)
     run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
-    assert calls == ["state_update", "round_summary", "episode_summary"]
+    assert calls == ["world_update", "round_summary", "episode_summary"]
 
 
 @pytest.mark.parametrize("body", [
@@ -271,25 +271,25 @@ def test_scope_and_stale_retry_do_not_write_or_call(database, archive_chat):
     async def scenario(client):
         for root in ("/api/chats/missing", f"/api/chats/{other}"):
             assert (await client.get(root + f"/rounds/{rid}")).status_code == 404
-            assert (await client.post(root + f"/rounds/{rid}/archive/retry", json={"expected_step": "state_update"})).status_code == 404
+            assert (await client.post(root + f"/rounds/{rid}/archive/retry", json={"expected_step": "world_update"})).status_code == 404
         root = f"/api/chats/{archive_chat}"
         assert (await client.post("/api/chats/missing/archive", json=payload())).status_code == 404
         retry = root + f"/rounds/{rid}/archive/retry"
         assert (await client.post(retry, json={"expected_step": "round_summary"})).status_code == 409
-        for invalid in ({}, {"expected_step": "complete"}, {"expected_step": "state_update", "ai_output": "覆盖"}):
+        for invalid in ({}, {"expected_step": "complete"}, {"expected_step": "world_update", "ai_output": "覆盖"}):
             assert (await client.post(retry, json=invalid)).status_code == 422
         assert (await client.get(root + "/archive")).json()["state"] is None
     run_api(database, scenario, llm_transport=httpx.MockTransport(lambda request: calls.append(request)))
     assert calls == [] and database_contents(database) == before
 
 
-@pytest.mark.parametrize("step", ["state_update", "round_summary", "episode_decision", "episode_summary"])
+@pytest.mark.parametrize("step", ["world_update", "round_summary", "episode_decision", "episode_summary"])
 def test_resume_after_process_interruption_at_any_step(database, archive_chat, step):
     previous = seed_history(database, archive_chat) if step == "episode_summary" else []
     with database.transaction() as session:
         repo = ArchiveRepository(session)
         rid = repo.create_round(archive_chat, INPUT, OUTPUT).id
-        if step != "state_update":
+        if step != "world_update":
             repo.save_state(rid, {"世界": {"日期": "2026-10-20"}})
         if step in ("episode_decision", "episode_summary"):
             repo.save_summary(rid, SUMMARY)
@@ -304,7 +304,7 @@ def test_resume_after_process_interruption_at_any_step(database, archive_chat, s
         assert result.status_code == 200 and result.json()["round"]["id"] == rid
         assert result.json()["round"]["archive_step"] == "complete"
     run_api(database, scenario, llm_transport=httpx.MockTransport(successful_handler(calls)))
-    expected = {"state_update": ["state_update", "round_summary"], "round_summary": ["round_summary"],
+    expected = {"world_update": ["world_update", "round_summary"], "round_summary": ["round_summary"],
                 "episode_decision": [], "episode_summary": ["episode_summary"]}
     assert calls == expected[step]
 
@@ -324,7 +324,7 @@ def test_concurrent_confirmation_creates_one_round_even_if_it_finishes_before_du
     finally:
         model_client.close()
     assert sorted(results) == ["complete", "conflict"]
-    assert calls == ["state_update", "round_summary"]
+    assert calls == ["world_update", "round_summary"]
     with database.read() as session:
         assert len(Repository(session).rounds(archive_chat)) == 1
 
@@ -352,7 +352,7 @@ def test_writing_candidate_can_be_confirmed_without_rerunning_its_preset(databas
         preset = repo.add(WritingPreset(chat_id=archive_chat, name="写作", source=SOURCE))
         repo.get(Chat, archive_chat).writing_preset_id = preset.id
         preset_id = preset.id
-        model_id = repo.model_binding(archive_chat, "state_update").model_config_id
+        model_id = repo.model_binding(archive_chat, "world").model_config_id
         repo.add(ChatModelBinding(chat_id=archive_chat, purpose="writing", model_config_id=model_id))
     calls = []
     good = successful_handler(calls)
@@ -375,7 +375,7 @@ def test_writing_candidate_can_be_confirmed_without_rerunning_its_preset(databas
         assert result.status_code == 201, result.text
         assert result.json()["round"]["ai_output"] == candidate["ai_output"]
     run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
-    assert calls == ["writing", "state_update", "round_summary"]
+    assert calls == ["writing", "world_update", "round_summary"]
 
 
 def test_instruction_only_reaches_the_writing_request(database, archive_chat):
@@ -385,7 +385,7 @@ def test_instruction_only_reaches_the_writing_request(database, archive_chat):
         repo = Repository(session)
         preset = repo.add(WritingPreset(chat_id=archive_chat, name="写作", source=SOURCE))
         repo.get(Chat, archive_chat).writing_preset_id = preset.id
-        model_id = repo.model_binding(archive_chat, "state_update").model_config_id
+        model_id = repo.model_binding(archive_chat, "world").model_config_id
         repo.add(ChatModelBinding(chat_id=archive_chat, purpose="writing", model_config_id=model_id))
     calls, archive_prompts = [], []
     good = successful_handler(calls)
@@ -412,20 +412,20 @@ def test_instruction_only_reaches_the_writing_request(database, archive_chat):
         following = await client.post(root + "/writing-preview", json={"user_input": "下一回合"})
         assert instruction not in following.json()["request"]["body"]["contents"][0]["parts"][0]["text"]
     run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
-    assert calls == ["writing", "state_update", "round_summary"]
+    assert calls == ["writing", "world_update", "round_summary"]
     assert len(archive_prompts) == 2 and not any(instruction in prompt for prompt in archive_prompts)
     assert instruction not in str(database_contents(database))
 
 
-@pytest.mark.parametrize("failure,status,step", [("state_binding", 409, "state_update"),
-    ("summary_binding", 409, "round_summary"), ("api_type", 422, "state_update"), ("schema", 422, "state_update")])
+@pytest.mark.parametrize("failure,status,step", [("state_binding", 409, "world_update"),
+    ("summary_binding", 409, "round_summary"), ("api_type", 422, "world_update"), ("schema", 422, "world_update")])
 def test_configuration_can_be_repaired_after_confirmation(database, archive_chat, failure, status, step):
     with database.transaction() as session:
         repo = Repository(session)
-        model_id = repo.model_binding(archive_chat, "state_update").model_config_id
+        model_id = repo.model_binding(archive_chat, "world").model_config_id
         character_id = repo.list_owned(Character, archive_chat)[0].id
         if failure.endswith("binding"):
-            repo.delete(repo.model_binding(archive_chat, "state_update" if failure == "state_binding" else "round_summary"))
+            repo.delete(repo.model_binding(archive_chat, "world" if failure == "state_binding" else "round_summary"))
         elif failure == "api_type":
             repo.get(ModelConfig, model_id).api_type = "unsupported"
         else:
@@ -441,7 +441,7 @@ def test_configuration_can_be_repaired_after_confirmation(database, archive_chat
         with database.transaction() as session:
             repo = Repository(session)
             if failure.endswith("binding"):
-                purpose = "state_update" if failure == "state_binding" else "round_summary"
+                purpose = "world" if failure == "state_binding" else "round_summary"
                 repo.add(ChatModelBinding(chat_id=archive_chat, purpose=purpose, model_config_id=model_id))
             elif failure == "api_type":
                 repo.get(ModelConfig, model_id).api_type = "google_generate_content"
@@ -453,7 +453,7 @@ def test_configuration_can_be_repaired_after_confirmation(database, archive_chat
         assert len((await client.get(root + "/rounds")).json()) == 1
     run_api(database, scenario, llm_transport=httpx.MockTransport(successful_handler(calls)))
     # A schema is checked after generating the patch; repairing it retries that model step.
-    assert calls == (["state_update"] if failure == "schema" else []) + ["state_update", "round_summary"]
+    assert calls == (["world_update"] if failure == "schema" else []) + ["world_update", "round_summary"]
 
 
 def test_concurrent_retry_does_not_repeat_successful_later_steps(database, archive_chat):
@@ -462,13 +462,13 @@ def test_concurrent_retry_does_not_repeat_successful_later_steps(database, archi
     barrier, calls = Barrier(2), []
     good = successful_handler(calls)
     def handler(request):
-        if step_of(request) == "state_update":
+        if step_of(request) == "world_update":
             barrier.wait(timeout=5)
         return good(request)
     client = ModelClient(transport=httpx.MockTransport(handler))
     def retry():
         try:
-            return retry_archive(database, client, archive_chat, rid, "state_update").round.archive_step
+            return retry_archive(database, client, archive_chat, rid, "world_update").round.archive_step
         except ArchiveExecutionError as error:
             assert isinstance(error.cause, ConflictError)
             return "conflict"
@@ -478,7 +478,7 @@ def test_concurrent_retry_does_not_repeat_successful_later_steps(database, archi
     finally:
         client.close()
     assert sorted(results) == ["complete", "conflict"]
-    assert calls.count("state_update") == 2 and calls.count("round_summary") == 1
+    assert calls.count("world_update") == 2 and calls.count("round_summary") == 1
     with database.read() as session:
         repo = Repository(session)
         assert repo.get(Round, rid).archive_error is None
@@ -507,4 +507,4 @@ def test_interruption_between_committed_steps_is_recoverable(database, archive_c
         final = await api_client.post(root + f"/rounds/{rid}/archive/retry", json={"expected_step": "round_summary"})
         assert final.status_code == 200 and final.json()["state"] == progress["state"]
     run_api(database, scenario, llm_transport=httpx.MockTransport(successful_handler(calls)))
-    assert calls == ["state_update", "round_summary"]
+    assert calls == ["world_update", "round_summary"]

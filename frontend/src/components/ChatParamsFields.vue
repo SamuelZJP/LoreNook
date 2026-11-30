@@ -17,7 +17,7 @@ const props = defineProps<{ presets: Preset[]; models: ModelConfig[]; initial: C
 const form = reactive({
   writing_preset_id: '',
   writing_preset_ids: [] as string[],
-  bindings: { writing: '', state_update: '', round_summary: '', episode_summary: '' } as Record<ModelPurpose, string>,
+  bindings: { writing: '', world: '', role: '', arbiter: '', round_summary: '', episode_summary: '' } as Record<ModelPurpose, string>,
   model_config_ids: [] as string[],
   recent_rounds: 5,
   min_summaries: 6,

@@ -9,7 +9,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from backend.repository.models import Character, Chat, Episode, Round, StateSnapshot
+from backend.repository.models import ArchivePart, Character, Chat, Episode, Round, StateSnapshot
 from backend.repository.queries import Repository
 from backend.shared.errors import ConflictError
 
@@ -35,13 +35,29 @@ class ArchiveRepository(Repository):
         record.archive_error = None
         self.session.flush()
 
-    def save_state(self, round_id: str, content: dict[str, Any]) -> StateSnapshot:
-        record = self._at_step(round_id, "state_update")
+    def save_part(self, round_id: str, step: str, part: str, content: Any, *, next_step: str | None = None) -> None:
+        """Keep one engine result for the pending round; `next_step` also moves the round on."""
+        record = self._at_step(round_id, step)
+        existing = self.session.get(ArchivePart, (round_id, part))
+        if existing is not None:
+            raise ConflictError(f"Archive part {part!r} already exists")
+        self.add(ArchivePart(chat_id=record.chat_id, round_id=round_id, part=part, content=deepcopy(content)))
+        if next_step is not None:
+            self._advance(record, next_step)
+
+    def advance_engine(self, round_id: str, step: str, next_step: str) -> None:
+        self._advance(self._at_step(round_id, step), next_step)
+
+    def save_state(self, round_id: str, content: dict[str, Any], *, step: str = "world_update") -> StateSnapshot:
+        """The round's final state, from the last engine step that ran; its partial results go away."""
+        record = self._at_step(round_id, step)
         character = self.session.scalar(select(Character).where(Character.chat_id == record.chat_id))
         if character is None:
             raise ConflictError("Chat has no character")
         snapshot = self.add(StateSnapshot(chat_id=record.chat_id, character_id=character.id,
                                           round_id=record.id, content=deepcopy(content)))
+        for part in self.session.scalars(select(ArchivePart).where(ArchivePart.round_id == round_id)):
+            self.session.delete(part)
         self._advance(record, "round_summary")
         return snapshot
 

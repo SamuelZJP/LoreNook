@@ -1,3 +1,4 @@
+import { hasState } from '@/lib/archive'
 import { computed, inject, provide, reactive, type InjectionKey, type Ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, type RoundRead } from '@/api/endpoints'
@@ -10,7 +11,7 @@ export function provideChatStatusBar(chatId: Ref<string>, rounds: Ref<RoundRead[
   const active = computed(() => !!query.data.value?.enabled && !!code.value.trim())
 
   /** The newest round that has its own state; its bar is always shown. */
-  const latestId = computed(() => rounds.value.filter((r) => r.archive_step !== 'state_update').at(-1)?.id ?? null)
+  const latestId = computed(() => rounds.value.filter((r) => hasState(r)).at(-1)?.id ?? null)
   // Its state is the chat's latest state, which the state panel edits in place.
   const latestState = useQuery({
     queryKey: computed(() => ['state', chatId.value]),

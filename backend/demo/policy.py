@@ -28,7 +28,6 @@ ALLOWED: frozenset[tuple[str, str]] = frozenset({
     ("PUT", CHAT + "/state"),
     ("PUT", CHAT + "/episodes/{episode_id}"),
     ("POST", ROUND + "/archive/retry"),
-    ("POST", ROUND + "/state-update"),
     ("POST", ROUND + "/round-summary"),
     ("PUT", ROUND + "/summary"),
     ("POST", ROUND + "/episode-decision"),

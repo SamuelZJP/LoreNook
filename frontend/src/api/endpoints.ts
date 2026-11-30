@@ -39,10 +39,10 @@ export type AdminTableInfo = Schemas['AdminTableInfo']
 export type AdminSnapshot = Schemas['AdminSnapshot']
 export type AdminBatch = Schemas['AdminBatch']
 export type AdminBatchResult = Schemas['AdminBatchResult']
-export type ModelPurpose = 'writing' | 'state_update' | 'round_summary' | 'episode_summary'
+export type ModelPurpose = 'writing' | 'world' | 'role' | 'arbiter' | 'round_summary' | 'episode_summary'
 export type PendingStep = Schemas['ArchiveRetry']['expected_step']
 
-export const MODEL_PURPOSES: ModelPurpose[] = ['writing', 'state_update', 'round_summary', 'episode_summary']
+export const MODEL_PURPOSES: ModelPurpose[] = ['writing', 'world', 'role', 'arbiter', 'round_summary', 'episode_summary']
 export const API_TYPES = ['google_generate_content', 'deepseek_chat_completions'] as const
 
 const json = (method: string, body?: unknown) => ({ method, body })

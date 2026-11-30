@@ -9,17 +9,17 @@ import pytest
 from sqlalchemy import update
 
 from backend.modules.state.patch import apply_operations
-from backend.modules.state.prompts import render_update_prompt
-from backend.modules.state.update import parse_patch_operations
 from backend.modules.state.schema import python_initial_state, validate_state
 from backend.repository.archive import ArchiveRepository
 from backend.repository.models import Character, Chat, ChatModelBinding, ModelConfig, Round, StateSnapshot, UserIdentity
 from backend.repository.queries import Repository
 from backend.shared.content import extract_content
-from backend.shared.errors import ConflictError, StateInitializationError, StateSchemaError, StateUpdateError
+from backend.shared.errors import (
+    ConflictError, ModelCallError, NotFoundError, StateInitializationError, StateSchemaError, StateUpdateError,
+)
 from backend.tests.test_catalog_api import run_api
 from backend.workflows.edit_state import replace_latest_state
-from backend.workflows.state_update import run_state_update
+from backend.workflows.world_update import run_world_update
 from backend.llm.client import ModelClient
 
 SCHEMA = '''
@@ -51,45 +51,6 @@ def patch_response(operations):
         {"text": "<UpdateVariable>\n<Analysis>时间及变量结算结论。</Analysis>\n<JSONPatch>" +
          json.dumps(operations, ensure_ascii=False) + "</JSONPatch>\n</UpdateVariable>"}
     ]}}]}
-
-
-def test_state_prompt_preserves_embedded_placeholders_and_input():
-    values = dict(user="名字{{ai_response}}", reference_info="参考{{user}}",
-                  current_memory_yaml="变量: 1\n", recent_summaries="旧事件",
-                  user_input='“啊，清月？”\n我有些难以置信\n{{reference_info}} ${example}',
-                  ai_response="{{variable_update_rules}}", variable_update_rules="规则{{user}}")
-    text = render_update_prompt(**values)
-    for value in values.values():
-        assert value in text
-    assert "不要求用户报时" in text
-    assert "不要据此更新变量" in text
-
-
-def test_tagged_patch_parses_only_commands_not_brackets_in_assessment():
-    text = ('<UpdateVariable>\n<Analysis>列表[0]不变；时间跨日。</Analysis>\n<JSONPatch>'
-            '[{"op":"replace","path":"/世界/时间","value":"00:02"}]'
-            '</JSONPatch>\n</UpdateVariable>')
-    assert parse_patch_operations(text) == [{"op": "replace", "path": "/世界/时间", "value": "00:02"}]
-    assert parse_patch_operations('<UpdateVariable><Analysis>无变化。</Analysis><JSONPatch>[]</JSONPatch></UpdateVariable>') == []
-
-
-@pytest.mark.parametrize("text", [
-    '[]',
-    '<UpdateVariable><JSONPatch>[]</JSONPatch></UpdateVariable>',
-    '<UpdateVariable><Analysis> </Analysis><JSONPatch>[]</JSONPatch></UpdateVariable>',
-    '<UpdateVariable><Analysis>x</Analysis><JSONPatch>{}</JSONPatch></UpdateVariable>',
-    '<UpdateVariable><Analysis>x</Analysis><JSONPatch>[NaN]</JSONPatch></UpdateVariable>',
-    '<UpdateVariable><Analysis>x</Analysis><JSONPatch>[1e999]</JSONPatch></UpdateVariable>',
-    '<UpdateVariable><Analysis>x</Analysis><JSONPatch>[</JSONPatch></UpdateVariable>',
-    '<UpdateVariable><Analysis>x</Analysis><JSONPatch>[]</JSONPatch>',
-    '<UpdateVariable><JSONPatch>[]</JSONPatch><Analysis>x</Analysis></UpdateVariable>',
-    '<UpdateVariable><Analysis>x</Analysis><Analysis>y</Analysis><JSONPatch>[]</JSONPatch></UpdateVariable>',
-    '<UpdateVariable><Analysis>x</Analysis><JSONPatch>[]</JSONPatch><JSONPatch>[]</JSONPatch></UpdateVariable>',
-    '```xml\n<UpdateVariable><Analysis>x</Analysis><JSONPatch>[]</JSONPatch></UpdateVariable>\n```',
-])
-def test_invalid_tagged_state_response_is_rejected(text):
-    with pytest.raises(ValueError):
-        parse_patch_operations(text)
 
 
 def test_schema_defaults_nested_fields_corrections_and_module_cleanup():
@@ -182,12 +143,20 @@ def state_round(database, chat):
         repo.latest_state(character.id).content = python_initial_state(SCHEMA)
         model = repo.add(ModelConfig(chat_id=chat[0], name="状态模型", api_type="google_generate_content",
                                      base_url="https://provider.test/v1beta", api_key="state-key", model="test-model"))
-        repo.add(ChatModelBinding(chat_id=chat[0], purpose="state_update", model_config_id=model.id))
+        repo.add(ChatModelBinding(chat_id=chat[0], purpose="world", model_config_id=model.id))
         record = repo.create_round(chat[0], " 用户输入\r\n", "<report_nya~>不得提供</report_nya~><content> 正文\r\n </content>")
         return chat[0], chat[1], record.id
 
 
-def test_state_step_saves_snapshot_and_progress_atomically(database, state_round):
+def world_update(database, chat_id, round_id, handler):
+    client = ModelClient(transport=httpx.MockTransport(handler))
+    try:
+        return run_world_update(database, client, chat_id, round_id)
+    finally:
+        client.close()
+
+
+def test_world_step_saves_snapshot_and_progress_atomically(database, state_round):
     chat_id, character_id, round_id = state_round
     calls = []
     def handler(request):
@@ -196,72 +165,41 @@ def test_state_step_saves_snapshot_and_progress_atomically(database, state_round
         body = json.loads(request.content)
         text = body["contents"][0]["parts"][0]["text"]
         assert "参考角色设定" in text and "限制身份好感度" in text
-        assert "用户输入\r\n" in text and " 正文\r\n " in text and "不得提供" not in text
+        assert "<身份>\n用户输入\n</身份>" in text and "<plot>\n正文\n</plot>" in text and "不得提供" not in text
         assert "好感度: 0" in text and "身份" in text
         assert body["generationConfig"]["responseMimeType"] == "text/plain"
-        headings = ["## 特别强调", "## 上下文", "## 过去状态", "## 最近剧情回顾",
-                    "## 本回合对话", "## 变量更新规则", "## 世界状态约定", "## 输出格式"]
-        assert [text.index(heading) for heading in headings] == sorted(text.index(heading) for heading in headings)
-        assert "<Reference_Info>\n参考角色设定\n</Reference_Info>" in text
-        assert "<Variable_Update_Rules>\n限制身份好感度\n</Variable_Update_Rules>" in text
         return httpx.Response(200, json=patch_response([
             {"op": "replace", "path": "/好感度", "value": 150},
             {"op": "replace", "path": "/不存在", "value": 1},
             {"op": "add", "path": "/列表/0", "value": "新增"},
         ]))
-    async def scenario(client):
-        path = f"/api/chats/{chat_id}/rounds/{round_id}/state-update"
-        result = await client.post(path)
-        assert result.status_code == 200, result.text
-        assert result.json()["archive_step"] == "round_summary" and result.json()["skipped_operations"] == 1
-        assert result.json()["state"]["content"]["好感度"] == 100
-        assert result.json()["state"]["content"]["列表"] == ["新增"]
-        assert (await client.post(path)).status_code == 409
-        assert (await client.get(f"/api/chats/{chat_id}/state")).json() == result.json()["state"]
-    run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
+    result = world_update(database, chat_id, round_id, handler)
+    assert result.archive_step == "round_summary"
     assert len(calls) == 1
     with database.read() as session:
         repo = Repository(session)
         assert repo.get(Round, round_id).archive_step == "round_summary"
         assert repo.get(Round, round_id).archive_error is None
-        assert repo.latest_state(character_id).round_id == round_id
+        state = repo.latest_state(character_id)
+        assert state.round_id == round_id and state.content["好感度"] == 100 and state.content["列表"] == ["新增"]
+    with pytest.raises(ConflictError):
+        world_update(database, chat_id, round_id, handler)
 
 
-@pytest.mark.parametrize("operations", [[], [{"op": "replace", "path": "/missing", "value": 1}],
-    [{"op": "replace", "path": "/年龄", "value": 16}],
-    [{"op": "replace", "path": "/好感度", "value": -10}],
-    [{"op": "replace", "path": "/年龄", "value": 17}, {"op": "replace", "path": "/年龄", "value": 16}],
-    [{"op": "replace", "path": "", "value": dict(reversed(list(python_initial_state(SCHEMA).items())))}],
-])
-def test_unchanged_final_state_fails_and_can_retry(database, state_round, operations):
+@pytest.mark.parametrize("operations", [[], [{"op": "replace", "path": "/年龄", "value": 16}]])
+def test_unchanged_world_is_a_valid_result(database, state_round, operations):
     chat_id, character_id, round_id = state_round
-    calls = []
-    def handler(request):
-        calls.append(request)
-        patch = operations if len(calls) == 1 else [{"op": "replace", "path": "/好感度", "value": 1}]
-        return httpx.Response(200, json=patch_response(patch))
-    async def scenario(client):
-        path = f"/api/chats/{chat_id}/rounds/{round_id}/state-update"
-        result = await client.post(path)
-        assert result.status_code == 422, result.text
-        with database.read() as session:
-            repo = Repository(session)
-            assert repo.state_for_round(chat_id, round_id) is None
-            assert repo.latest_state(character_id).content == python_initial_state(SCHEMA)
-            record = repo.get(Round, round_id)
-            assert record.archive_step == "state_update" and "完全相同" in record.archive_error
-        retry = await client.post(path)
-        assert retry.status_code == 200, retry.text
-        assert retry.json()["state"]["content"]["好感度"] == 1
-        assert retry.json()["archive_step"] == "round_summary"
-        with database.read() as session:
-            assert Repository(session).get(Round, round_id).archive_error is None
-    run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
+    world_update(database, chat_id, round_id, lambda request: httpx.Response(200, json=patch_response(operations)))
+    with database.read() as session:
+        repo = Repository(session)
+        assert repo.state_for_round(chat_id, round_id).content == python_initial_state(SCHEMA)
+        assert repo.get(Round, round_id).archive_step == "round_summary"
 
 
-@pytest.mark.parametrize("failure,status", [("model", 502), ("json", 422), ("candidate", 422),
-    ("schema", 422), ("bad_part", 422), ("content", 422)])
-def test_update_failure_keeps_old_state_and_records_retry_error(database, state_round, failure, status):
+@pytest.mark.parametrize("failure,error", [("model", ModelCallError), ("json", StateUpdateError),
+    ("candidate", StateUpdateError), ("schema", StateSchemaError), ("bad_part", StateUpdateError),
+    ("content", StateUpdateError), ("world", StateUpdateError)])
+def test_update_failure_keeps_old_state_and_records_retry_error(database, state_round, failure, error):
     chat_id, character_id, round_id = state_round
     if failure == "content":
         with database.transaction() as session:
@@ -278,19 +216,21 @@ def test_update_failure_keeps_old_state_and_records_retry_error(database, state_
             value = {"candidates": []}
         elif failure == "bad_part":
             value = {"candidates": [{"finishReason": "STOP", "content": {"parts": [1]}}]}
+        elif failure == "world":
+            value = patch_response([{"op": "replace", "path": "/世界/时间", "value": "25:00"}])
         else:
             value = patch_response([{"op": "replace", "path": "/年龄", "value": "bad"}])
         return httpx.Response(200, json=value)
-    async def scenario(client):
-        response = await client.post(f"/api/chats/{chat_id}/rounds/{round_id}/state-update")
-        assert response.status_code == status, response.text
-    run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
+    with pytest.raises(error):
+        world_update(database, chat_id, round_id, handler)
     assert len(calls) == (0 if failure == "content" else 1)
     with database.read() as session:
         repo = Repository(session)
         assert repo.latest_state(character_id).round_id is None
-        assert repo.get(Round, round_id).archive_step == "state_update"
-        assert repo.get(Round, round_id).archive_error and "state-key" not in repo.get(Round, round_id).archive_error
+        record = repo.get(Round, round_id)
+        assert record.archive_step == "world_update"
+        assert (record.archive_error is None) == (failure == "content")
+        assert "state-key" not in (record.archive_error or "")
 
 
 def test_stale_generation_does_not_overwrite_newer_input(database, state_round):
@@ -299,14 +239,12 @@ def test_stale_generation_does_not_overwrite_newer_input(database, state_round):
         with database.transaction() as session:
             Repository(session).latest_state(character_id).content = python_initial_state(SCHEMA) | {"好感度": 9}
         return httpx.Response(200, json=patch_response([{"op": "replace", "path": "/好感度", "value": 5}]))
-    async def scenario(client):
-        response = await client.post(f"/api/chats/{chat_id}/rounds/{round_id}/state-update")
-        assert response.status_code == 409
-    run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
+    with pytest.raises(ConflictError):
+        world_update(database, chat_id, round_id, handler)
     with database.read() as session:
         repo = Repository(session)
         assert repo.latest_state(character_id).content["好感度"] == 9
-        assert repo.get(Round, round_id).archive_step == "state_update"
+        assert repo.get(Round, round_id).archive_step == "world_update"
 
 
 def test_default_app_creates_schema_state_and_edits_initial_snapshot(database):
@@ -355,60 +293,35 @@ def test_manual_edit_detects_race_after_validation(database, chat):
         assert Repository(session).latest_state(chat[1]).content == {"竞争": True}
 
 
-def test_recent_summaries_include_episode_covered_rounds_and_retry_clears_error(database, state_round):
-    chat_id, character_id, first_id = state_round
-    with database.transaction() as session:
-        repo = ArchiveRepository(session)
-        repo.save_state(first_id, python_initial_state(SCHEMA))
-        repo.save_summary(first_id, "摘要1")
-        repo.save_decision(first_id)
-        ids = [first_id]
-        for number in range(2, 6):
-            record = repo.create_round(chat_id, f"输入{number}", f"<content>正文{number}</content>")
-            ids.append(record.id)
-            repo.save_state(record.id, python_initial_state(SCHEMA) | {"年龄": 16 + number})
-            repo.save_summary(record.id, f"摘要{number}")
-            if number == 5:
-                repo.save_decision(record.id, start_round_id=ids[0], end_round_id=ids[3])
-                repo.save_episode(record.id, "情节汇总不用于状态更新")
-            else:
-                repo.save_decision(record.id)
-        current_id = repo.create_round(chat_id, "输入6", "<content>正文6</content>").id
-    calls = []
-    def handler(request):
-        calls.append(request)
-        prompt = json.loads(request.content)["contents"][0]["parts"][0]["text"]
-        assert "第1回合：" not in prompt and "第2回合：" not in prompt
-        assert prompt.index("第3回合：摘要3") < prompt.index("第4回合：摘要4") < prompt.index("第5回合：摘要5")
-        assert "年龄: 21" in prompt and "情节汇总不用于" not in prompt
-        return httpx.Response(429, json={}) if len(calls) == 1 else httpx.Response(200, json=patch_response([
-            {"op": "replace", "path": "/好感度", "value": 1}]))
-    async def scenario(client):
-        path = f"/api/chats/{chat_id}/rounds/{current_id}/state-update"
-        assert (await client.post(path)).status_code == 502
-        result = await client.post(path)
-        assert result.status_code == 200 and result.json()["state"]["content"]["年龄"] == 21
-    run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
+def test_retry_after_failure_clears_error(database, state_round):
+    chat_id, character_id, round_id = state_round
+    with pytest.raises(ModelCallError):
+        world_update(database, chat_id, round_id, lambda request: httpx.Response(429, json={}))
+    world_update(database, chat_id, round_id, lambda request: httpx.Response(200, json=patch_response([
+        {"op": "replace", "path": "/好感度", "value": 1}])))
     with database.read() as session:
         repo = Repository(session)
-        assert repo.get(Round, current_id).archive_error is None
-        assert repo.latest_state(character_id).round_id == current_id
+        assert repo.get(Round, round_id).archive_error is None
+        assert repo.latest_state(character_id).round_id == round_id
 
 
-def test_state_update_scope_and_missing_binding_fail_before_model(database, state_round):
+def test_world_step_scope_and_missing_binding_fail_before_model(database, state_round):
     chat_id, character_id, round_id = state_round
     with database.transaction() as session:
         repo = Repository(session)
         other = repo.add(Chat(title="另一个聊天")).id
         repo.add(Character(chat_id=other, name="其他角色"))
         repo.add(UserIdentity(chat_id=other, name="其他身份"))
-        repo.delete(repo.model_binding(chat_id, "state_update"))
+        repo.delete(repo.model_binding(chat_id, "world"))
     calls = []
-    async def scenario(client):
-        assert (await client.post(f"/api/chats/{other}/rounds/{round_id}/state-update")).status_code == 404
-        assert (await client.post(f"/api/chats/{chat_id}/rounds/{round_id}/state-update")).status_code == 409
-        assert (await client.post(f"/api/chats/{chat_id}/rounds/missing/state-update")).status_code == 404
-    run_api(database, scenario, llm_transport=httpx.MockTransport(lambda request: calls.append(request)))
+    def handler(request):
+        calls.append(request)
+    with pytest.raises(NotFoundError):
+        world_update(database, other, round_id, handler)
+    with pytest.raises(ConflictError):
+        world_update(database, chat_id, round_id, handler)
+    with pytest.raises(NotFoundError):
+        world_update(database, chat_id, "missing", handler)
     assert calls == []
 
 
@@ -419,17 +332,13 @@ def test_state_save_failure_rolls_back_snapshot_and_step(database, state_round, 
         original(self, *args, **kwargs)
         raise RuntimeError("保存后提交前失败")
     monkeypatch.setattr(ArchiveRepository, "save_state", fail_after_save)
-    client = ModelClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=patch_response([
-        {"op": "replace", "path": "/好感度", "value": 1}]))))
-    try:
-        with pytest.raises(RuntimeError):
-            run_state_update(database, client, chat_id, round_id)
-    finally:
-        client.close()
+    with pytest.raises(RuntimeError):
+        world_update(database, chat_id, round_id, lambda request: httpx.Response(200, json=patch_response([
+            {"op": "replace", "path": "/好感度", "value": 1}])))
     with database.read() as session:
         repo = Repository(session)
         assert repo.latest_state(character_id).round_id is None
-        assert repo.get(Round, round_id).archive_step == "state_update"
+        assert repo.get(Round, round_id).archive_step == "world_update"
 
 
 def test_invalid_unicode_state_is_rejected():

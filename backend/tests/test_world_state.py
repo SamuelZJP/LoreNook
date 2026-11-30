@@ -1,3 +1,6 @@
+from backend.llm.client import ModelClient
+from backend.shared.errors import StateUpdateError
+from backend.workflows.world_update import run_world_update
 from copy import deepcopy
 
 import httpx
@@ -97,17 +100,18 @@ def test_character_create_and_schema_edit_validate_defaults_atomically(database)
 def test_invalid_model_world_patch_keeps_snapshot_and_step(database, state_round):
     chat_id, character_id, round_id = state_round
     before = database_contents(database)["state_snapshots"]
-    async def scenario(client):
-        result = await client.post(f"/api/chats/{chat_id}/rounds/{round_id}/state-update")
-        assert result.status_code == 422 and "世界.日期" in result.text
-    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=patch_response([
+    client = ModelClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=patch_response([
         {"op": "replace", "path": "/世界/日期", "value": "2026-02-30"},
-    ])))
-    run_api(database, scenario, llm_transport=transport)
+    ]))))
+    try:
+        with pytest.raises(StateUpdateError, match="世界.日期"):
+            run_world_update(database, client, chat_id, round_id)
+    finally:
+        client.close()
     assert database_contents(database)["state_snapshots"] == before
     with database.read() as session:
         record = Repository(session).get(Round, round_id)
-        assert record.archive_step == "state_update" and record.archive_error
+        assert record.archive_step == "world_update" and record.archive_error
 
 
 def test_admin_validates_written_world_but_reads_legacy_data_without_schema(database, chat):

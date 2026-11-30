@@ -1,12 +1,11 @@
 from fastapi import APIRouter, Query, Request
 
-from backend.api.dependencies import DatabaseDependency, ModelClientDependency
+from backend.api.dependencies import DatabaseDependency
 from backend.modules.state.service import StateService
 from backend.repository.queries import Repository
 from backend.schemas.chats import StateRead
-from backend.schemas.state import StateDisplaySchema, StateHistoryEntry, StateReplace, StateUpdateResult
+from backend.schemas.state import StateDisplaySchema, StateHistoryEntry, StateReplace
 from backend.workflows.edit_state import replace_latest_state
-from backend.workflows.state_update import run_state_update
 
 router = APIRouter(prefix="/api/chats", tags=["state"])
 
@@ -33,8 +32,3 @@ def read_schema(chat_id: str, database: DatabaseDependency):
 def replace(chat_id: str, payload: StateReplace, request: Request, database: DatabaseDependency):
     return replace_latest_state(database, chat_id, payload.content, validator=request.app.state.state_validator)
 
-
-@router.post("/{chat_id}/rounds/{round_id}/state-update", response_model=StateUpdateResult)
-def update(chat_id: str, round_id: str, request: Request, database: DatabaseDependency, client: ModelClientDependency):
-    return run_state_update(database, client, chat_id, round_id, validator=request.app.state.state_validator,
-                            recent_summaries=request.app.state.state_recent_summaries)

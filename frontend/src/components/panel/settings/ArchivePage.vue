@@ -23,7 +23,7 @@ function set(p: ModelPurpose) {
   <div class="stack">
     <div class="row tip-row">
       <h3>整理用的模型</h3>
-      <InfoTip>每确认一个回合，后台会更新状态、写回合摘要，必要时写情节摘要。便宜快速的模型通常就够了。</InfoTip>
+      <InfoTip>每确认一个回合，后台会推进主时空、让每个主要角色各自行动、裁决冲突，再写回合摘要，必要时写情节摘要。没有主要角色的卡只用主时空模型。</InfoTip>
     </div>
     <div v-for="p in ARCHIVE_PURPOSES" :key="p" class="field">
       <label>{{ PURPOSE_LABELS[p] }}</label>

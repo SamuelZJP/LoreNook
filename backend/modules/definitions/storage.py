@@ -19,5 +19,5 @@ class DefinitionStorage:
         for item in definitions:
             self.repository.add(Definition(
                 character_id=character_id, user_identity_id=user_identity_id,
-                **item.model_dump(include={"order", "enabled", "has_template", "content"}),
+                **item.model_dump(include={"order", "enabled", "has_template", "content", "role"}),
             ))

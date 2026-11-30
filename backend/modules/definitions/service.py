@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from backend.repository.models import Character, Definition, UserIdentity
 from backend.repository.queries import Repository
-from backend.schemas.catalog import DefinitionInput, DefinitionRead
+from backend.schemas.catalog import DefinitionInput, DefinitionRead, check_entry_roles
 from backend.schemas.definitions import DefinitionPatch, DefinitionReorder
 from backend.shared.errors import ConflictError, NotFoundError
 
@@ -20,9 +20,16 @@ class DefinitionService:
         self.character_id = character_id
         self.user_identity_id = user_identity_id
         if character_id is not None:
-            repository.get_owned(Character, character_id, chat_id)
+            self.roles = repository.get_owned(Character, character_id, chat_id).roles
         else:
             repository.get_owned(UserIdentity, user_identity_id, chat_id)
+            self.roles = []
+
+    def _check_role(self, role: str | None) -> None:
+        try:
+            check_entry_roles(self.roles, [role])
+        except ValueError as error:
+            raise ConflictError(str(error)) from None
 
     def _records(self) -> list[Definition]:
         return self.repository.definitions(character_id=self.character_id, user_identity_id=self.user_identity_id)
@@ -40,6 +47,7 @@ class DefinitionService:
         return DefinitionRead.model_validate(self._get(definition_id))
 
     def create(self, payload: DefinitionInput) -> DefinitionRead:
+        self._check_role(payload.role)
         record = self.repository.add(Definition(
             character_id=self.character_id, user_identity_id=self.user_identity_id,
             **payload.model_dump(include=set(DefinitionInput.model_fields)),
@@ -48,6 +56,8 @@ class DefinitionService:
 
     def update(self, definition_id: str, payload: DefinitionPatch) -> DefinitionRead:
         record = self._get(definition_id)
+        if "role" in payload.model_fields_set:
+            self._check_role(payload.role)
         for field, value in payload.model_dump(exclude_unset=True).items():
             setattr(record, field, value)
         self.repository.session.flush()

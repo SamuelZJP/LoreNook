@@ -78,7 +78,7 @@ python frontend/dev/mock_backend.py --port 8765 --reset
 LORENOOK_BACKEND=http://127.0.0.1:8765 npm run dev
 ```
 
-在输入里加标记可以触发特定行为：`[[fail-writing]]`、`[[fail-state_update]]`、`[[fail-round_summary]]`、`[[fail-episode_summary]]`（归档类标记只让第一次尝试失败）、`[[bad-output]]`、`[[newday]]`（推进 `世界.日期`）、`[[slow]]`。
+在输入里加标记可以触发特定行为：`[[fail-writing]]`、`[[fail-world_update]]`、`[[fail-role_update]]`、`[[fail-arbitration]]`、`[[fail-round_summary]]`、`[[fail-episode_summary]]`（归档类标记只让第一次尝试失败）、`[[bad-output]]`、`[[newday]]`（推进 `世界.日期`）、`[[slow]]`。
 
 ### 测试与迁移
 
@@ -94,7 +94,7 @@ LORENOOK_BACKEND=http://127.0.0.1:8765 npm run dev
 
 1. 新建角色。它的 `state_schema` 必须产出合法的 `世界` 对象，可从 `backend/modules/state/examples/basic.py` 开始。
 2. 用 `backend/modules/presets/examples/google_tool.js` 新建写作预设。
-3. 新建模型配置，并在聊天里分别绑定到 `writing`、`state_update`、`round_summary`、`episode_summary`。
+3. 新建模型配置，并在聊天里分别绑定到 `writing`、`world`、`role`、`arbiter`、`round_summary`、`episode_summary`。
 4. 生成、确认，等归档完成后再进行下一轮。
 
 ## 目录

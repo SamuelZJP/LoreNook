@@ -30,13 +30,12 @@ class StateService:
         character = self.repository.get(Character, self.repository.owner_id(chat_id, Character))
         return StateDisplaySchema(json_schema=display_schema(character.state_schema))
 
-    def editable(self, chat_id: str) -> tuple[StateRead, str]:
+    def editable(self, chat_id: str) -> tuple[StateRead, Character]:
         state = self.latest(chat_id)
         latest = self.repository.latest_round(chat_id)
         if latest is not None and (latest.archive_step != "complete" or state.round_id != latest.id):
             raise ConflictError("只能编辑初始状态或最新已归档回合的状态")
-        character = self.repository.get(Character, state.character_id)
-        return state, character.state_schema
+        return state, self.repository.get(Character, state.character_id)
 
     def replace(self, expected: StateRead, content: dict) -> StateRead:
         state = self.repository.get(StateSnapshot, expected.id)

@@ -243,7 +243,7 @@ def test_inconsistent_graph_is_rejected_and_entire_batch_rolled_back(database, m
                            edit("rounds", ids["rounds"][5], episode_end_round_id=ids["rounds"][5])],
         "skip_history": [edit("episodes", ids["episode"], start_round_id=ids["rounds"][1]),
                          edit("rounds", ids["rounds"][5], episode_start_round_id=ids["rounds"][1])],
-        "premature_state": [edit("rounds", ids["rounds"][-1], archive_step="state_update", summary=None, episode_required=None)],
+        "premature_state": [edit("rounds", ids["rounds"][-1], archive_step="world_update", summary=None, episode_required=None)],
     }[case]
     async def scenario(client):
         result = await apply(client, [edit("chats", ids["chat_id"], title="不应部分保存")] + operations)
@@ -274,7 +274,7 @@ def test_binding_composite_key_and_model_key_updates(database, managed_history):
             result = await apply(client, [{"action": "delete", "table": "chat_model_bindings", "key": invalid}])
             assert result.status_code == 422
         result = await apply(client, [
-            {"action": "update", "table": "chat_model_bindings", "key": key, "values": {"purpose": "state_update"}},
+            {"action": "update", "table": "chat_model_bindings", "key": key, "values": {"purpose": "world"}},
             edit("model_configs", ids["model"], api_key="new-private-key"),
         ])
         assert result.status_code == 200 and "new-private-key" not in result.text
@@ -282,7 +282,7 @@ def test_binding_composite_key_and_model_key_updates(database, managed_history):
         assert result.status_code == 200
         full = (await client.get("/api/admin/data?include_secrets=true")).json()["tables"]
         assert full["model_configs"][0]["api_key"] == "new-private-key"
-        assert full["chat_model_bindings"][0]["purpose"] == "state_update"
+        assert full["chat_model_bindings"][0]["purpose"] == "world"
         assert (await apply(client, [edit("model_configs", ids["model"], api_key="")])).status_code == 200
         masked = (await client.get("/api/admin/data")).json()["tables"]
         assert masked["model_configs"][0]["has_api_key"] is False

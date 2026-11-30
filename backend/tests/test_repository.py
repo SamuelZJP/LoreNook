@@ -138,7 +138,7 @@ def test_state_requires_json_object(database, chat, content):
     with pytest.raises(IntegrityError), database.transaction() as session:
         ArchiveRepository(session).save_state(round_id, content)
     with database.read() as session:
-        assert Repository(session).get(Round, round_id).archive_step == "state_update"
+        assert Repository(session).get(Round, round_id).archive_step == "world_update"
 
 
 def test_latest_state_uses_round_sequence_and_preserves_json_types(database, chat):
@@ -164,7 +164,7 @@ def test_state_and_step_rollback_together(database, chat):
         raise RuntimeError("模拟提交前中断")
     with database.read() as session:
         assert session.scalar(select(StateSnapshot).where(StateSnapshot.round_id == round_id)) is None
-        assert Repository(session).get(Round, round_id).archive_step == "state_update"
+        assert Repository(session).get(Round, round_id).archive_step == "world_update"
 
 
 def test_one_pending_round_repository_and_database(database, chat):
@@ -196,10 +196,10 @@ def test_concurrent_archive_start_only_creates_one_round(database, chat):
 def test_error_retry_and_stale_result(database, chat):
     round_id = new_round(database, chat[0])
     with database.transaction() as session:
-        ArchiveRepository(session).save_error(round_id, "state_update", "模型调用失败")
+        ArchiveRepository(session).save_error(round_id, "world_update", "模型调用失败")
     with database.read() as session:
         record = Repository(session).get(Round, round_id)
-        assert record.archive_step == "state_update" and record.archive_error == "模型调用失败"
+        assert record.archive_step == "world_update" and record.archive_error == "模型调用失败"
     with database.transaction() as session:
         ArchiveRepository(session).save_state(round_id, {})
     with database.read() as session:

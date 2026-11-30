@@ -285,7 +285,7 @@ def seed_stories(client, database, images_root, png: Callable[[int, int, int], b
             body |= {"writing_preset_ids": [presets[0]["id"]], "writing_preset_id": presets[0]["id"]}
         if models:
             body |= {"model_config_ids": [models[0]["id"]],
-                     "model_bindings": {p: models[0]["id"] for p in ("writing", "state_update", "round_summary", "episode_summary")}}
+                     "model_bindings": {p: models[0]["id"] for p in ("writing", "world", "role", "arbiter", "round_summary", "episode_summary")}}
         chat = client.post("/api/chats", json=body)
         chat.raise_for_status()
         chat_id = chat.json()["id"]

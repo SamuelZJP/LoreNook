@@ -6,7 +6,7 @@ import { api } from '@/api/endpoints'
 import { ApiError, isTemplateError } from '@/api/client'
 import { useRoundFlow } from '@/composables/roundFlow'
 import { contentProblem } from '@/lib/sections'
-import { STEP_LABELS } from '@/lib/archive'
+import { STEP_LABELS, hasState } from '@/lib/archive'
 import { prefs } from '@/lib/prefs'
 import { substituteNames } from '@/lib/format'
 import { provideChatIllustrations } from '@/features/illustrations/useChatIllustrations'
@@ -235,7 +235,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
                 <RoundIllustrationAction :round="r" />
                 <RoundStatusBarAction :round="r" />
                 <button
-                  v-if="r.summary || r.archive_step !== 'state_update'" class="btn ghost small" type="button"
+                  v-if="r.summary || hasState(r)" class="btn ghost small" type="button"
                   :aria-expanded="summaryOpen(r.id)" :aria-controls="`summary-${r.id}`" @click="toggle(openSummaries, r.id)"
                 >
                   {{ summaryOpen(r.id) ? '收起摘要' : '摘要' }}
@@ -243,7 +243,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
               </template>
             </MessageBubble>
             <RoundSummaryBlock
-              v-if="summaryOpen(r.id) && (r.summary || r.archive_step !== 'state_update')"
+              v-if="summaryOpen(r.id) && (r.summary || hasState(r))"
               :id="`summary-${r.id}`" :chat-id="chatId" :round-id="r.id" :summary="r.summary"
               :editable="r.id === latest?.id && latestComplete"
             />
@@ -304,7 +304,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 
       <div class="dock">
         <div class="dock-inner stack tight">
-          <ArchiveBanner :flow="flow" />
+          <ArchiveBanner :flow="flow" :has-roles="!!chat.data.value?.character.roles?.length" />
           <RecallError v-if="prepareError" :error="prepareError" :flow="flow" />
           <ErrorBox v-if="generateError" :error="generateError" title="生成失败">
             <p class="hint">没有产生新的回复，输入内容已保留。</p>

@@ -24,6 +24,8 @@ Backend dependencies point one way: `api → workflows → modules → repositor
 | `backend/workflows/` | Multi-step operations and transaction boundaries |
 | `backend/workflows/writing.py`, `writing_materials.py` | One writing request: snapshot → materials → preset → model |
 | `backend/workflows/archive.py`, `archive_step.py` | Post-confirm pipeline; the shape all its model-backed steps share |
+| `backend/workflows/world_update.py` | The world engine's archive steps: main timeline, every role at once, arbiter |
+| `backend/modules/world/` | World engine: role contract → per-role plan (plain data) → prompts → parse → apply |
 | `backend/modules/memory/` | `sources.py` (validated records) → `layout.py` (plain numbers) → `render.py` (text) |
 | `backend/modules/presets/` | Sandboxed JS presets: receive materials, build the request, parse the response |
 | `backend/modules/character_cards/` | Card file format and zip; features add their data through `sections.py` |

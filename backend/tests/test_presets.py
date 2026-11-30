@@ -272,7 +272,7 @@ def test_chat_preview_snapshot_and_archive_gate(database, chat):
         payload = first.json()
         assert payload["preset_id"] == preset_id and payload["state_snapshot_id"]
         value = payload["request"]["body"]["materials"]
-        assert value["character_definitions"] == [{"id": definition_id, "order": 0, "content": "年龄16"}]
+        assert value["character_definitions"] == [{"id": definition_id, "order": 0, "content": "年龄16", "role": None}]
         assert value["memory"] == "" and value["recent_rounds"] == []
         assert value["first_message"] == "开场\r\n" and value["user_input"] == "输入\r\n"
         assert yaml.safe_load(value["state_yaml"]) == value["state"]
