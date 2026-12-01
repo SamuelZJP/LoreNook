@@ -57,7 +57,7 @@ Archive modules are built-in Python, not presets. They read only the `<content>`
 
 ### World engine
 
-The writing model only performs the main timeline. The state is the world, and the engine moves it on. Each step keeps its result (`archive_parts`) until the round's state is saved, so a retry repeats only what failed. Every answer must finish normally and have each required tag exactly once and closed; there is no "unchanged" failure. Operations outside a model's scope are skipped. The main-timeline and role prompts are settled; the arbiter prompt in `modules/world/prompts.py` and the role episode prompt are temporary.
+The writing model only performs the main timeline. The state is the world, and the engine moves it on. Each step keeps its result (`archive_parts`) until the round's state is saved, so a retry repeats only what failed. Every answer must finish normally and have each required tag exactly once and closed; there is no "unchanged" failure. Operations outside a model's scope are skipped. The main-timeline and role prompts are settled; the arbiter prompt in `modules/world/prompts.py` is temporary.
 
 **Main timeline** (`world`): sees the world entries, the user's entries, the reference and update rules, the latest 3 round summaries, every non-role variable and each role's `在场`, and the round. It writes everything outside the roles' objects, the user's field and `世界.在场` included. It writes a short `<Analysis>` before its patch; the engine ignores it. `世界.在场` says, for each role, whether it interacted directly with the main timeline at some point in this round, a phone call or message included. It is the only thing role memory is decided by.
 
@@ -97,7 +97,7 @@ Input: the range's round summaries, inputs and AI bodies, the last round's state
 
 ### Role episodes
 
-A role present in every round of the new episode shares it. Each role absent in at least one gets its own episode over the same range (`role_episode`, all at once, with the `episode_summary` model), written from its units there: round summaries where it was present, its actions where it was absent. The code puts the first and last dates above it, no places, since those are the main timeline's. Results are kept one by one until all are saved, so a retry asks only the roles that failed.
+A role present in every round of the new episode shares it. Each role absent in at least one gets its own episode over the same range (`role_episode`, all at once, with the `episode_summary` model), written from its units there, in order: round summaries where it was present (`<scene>`), its actions where it was absent (`<action>`). It keeps the episode summary's principles, judged by what the role would later get wrong rather than the story, and names the role like everyone else. The code puts the first and last dates above it, no places, since those are the main timeline's. Results are kept one by one until all are saved, so a retry asks only the roles that failed.
 
 ### Summary rules (both)
 

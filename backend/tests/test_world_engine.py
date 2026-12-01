@@ -2,11 +2,13 @@
 
 import json
 import re
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from backend.llm.client import ModelClient
+from backend.modules.episode_summary.prompts import render_role_prompt, render_role_system
 from backend.modules.memory.role import RoleSources, absent_roles, render_role, role_items
 from backend.modules.memory.sources import MemorySources
 from backend.modules.world.apply import apply_role
@@ -17,6 +19,7 @@ from backend.repository.archive import ArchiveRepository
 from backend.repository.models import Character, ChatModelBinding, Definition, ModelConfig, RoleAction, RoleEpisode
 from backend.repository.queries import Repository
 from backend.schemas.archive import ArchiveConfirm
+from backend.schemas.episode_summary import RoleEpisodeUnit
 from backend.schemas.memory import ActionMemory, ArchivedRound, EpisodeMemory, MemoryLayout, MemorySegment
 from backend.shared.errors import ArchiveExecutionError
 from backend.shared.summary_header import dates_header, span_header
@@ -120,6 +123,15 @@ def test_role_memory_before_role_episodes_falls_back_to_units():
     text = memory_text(world, RoleSources(name="甲", actions=actions(4, 6), episodes={}))
     # Episode 2 has no role episode: round 3 as summary, round 4 as action. Round 5 has no action: left out.
     assert text == "情节一\n摘要3\n行动4\n行动6"
+
+
+def test_role_episode_prompt_tags_each_unit_and_judges_from_the_role():
+    units = [RoleEpisodeUnit(kind="scene", text="2026-10-19—08:00—教室\n乙和林远说话。"),
+             RoleEpisodeUnit(kind="action", text="2026-10-19 08:00—12:00\n煮了面。")]
+    prompt = render_role_prompt(SimpleNamespace(role="乙", units=units))
+    assert prompt.startswith("<memories>\n<scene>\n2026-10-19—08:00—教室\n乙和林远说话。\n</scene>\n<action>\n")
+    system = render_role_system("乙")
+    assert "{{" not in system and "乙之后会想错、做错或接不上吗" in system and "后续剧情" not in system
 
 
 def test_absent_roles_need_their_own_episode():
@@ -290,7 +302,8 @@ def test_episode_gives_each_role_absent_from_it_its_own(database, world_chat):
     progress = confirm(database, chat_id, engine_handler(prompts, new_day=True), previous)
     assert progress.round.archive_step == "complete" and progress.episode is not None
     # 甲 was present throughout, so the world episode is its own; 乙 gets one from its actions.
-    assert len(prompts["role_episode"]) == 1 and "乙第1轮的事\n乙第2轮的事" in prompts["role_episode"][0]
+    assert len(prompts["role_episode"]) == 1
+    assert "<action>\n乙第1轮的事\n</action>\n<action>\n乙第2轮的事\n</action>" in prompts["role_episode"][0]
     with database.read() as session:
         rows = [(row.role, row.episode_id, row.title, row.summary) for row in session.query(RoleEpisode)]
     assert rows == [("乙", progress.episode.id, "乙的日子", "2026-10-19\n乙独自过了几天。")]

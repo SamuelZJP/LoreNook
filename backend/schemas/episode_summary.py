@@ -68,14 +68,19 @@ class EpisodeSummaryContext(Contract):
     connection: ModelConnection
 
 
+class RoleEpisodeUnit(Contract):
+    """`scene`: a round summary where the role was present; `action`: its own action where it was absent."""
+    kind: Literal["scene", "action"]
+    text: str
+
+
 class RoleEpisodeContext(Contract):
-    """One role's units over a world episode's range, in order: round summaries where it was present, its
-    actions where it was absent."""
+    """One role's units over a world episode's range, in order."""
     chat_id: str
     round_id: str
     role: str
     user_name: str
-    units: list[str]
+    units: list[RoleEpisodeUnit]
     # The states the range's first and last rounds ended with, for the dates header.
     states: list[dict[str, JsonValue]]
     connection: ModelConnection

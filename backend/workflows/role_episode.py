@@ -12,7 +12,7 @@ from backend.repository.archive import ArchiveRepository
 from backend.repository.database import Database
 from backend.repository.models import Character, Round, UserIdentity
 from backend.repository.queries import Repository
-from backend.schemas.episode_summary import RoleEpisodeContext, RoleEpisodeResult
+from backend.schemas.episode_summary import RoleEpisodeContext, RoleEpisodeResult, RoleEpisodeUnit
 from backend.shared.errors import ConflictError, EpisodeSummaryError
 from backend.workflows.archive_step import run_archive_step, run_each
 
@@ -50,12 +50,13 @@ def _context(repository: Repository, chat_id: str, round_id: str, name: str) -> 
     units = []
     for record, state in zip(episode.rounds, episode.states):
         if is_present(state.get("世界"), name):
-            units.append(record.summary or "")
+            units.append(RoleEpisodeUnit(kind="scene", text=record.summary or ""))
         elif record.id in actions:
-            units.append(actions[record.id])
+            units.append(RoleEpisodeUnit(kind="action", text=actions[record.id]))
     identity = repository.get(UserIdentity, repository.owner_id(chat_id, UserIdentity))
     return RoleEpisodeContext(
-        chat_id=chat_id, round_id=round_id, role=name, user_name=identity.name, units=[u for u in units if u.strip()],
+        chat_id=chat_id, round_id=round_id, role=name, user_name=identity.name,
+        units=[unit for unit in units if unit.text.strip()],
         states=[episode.states[0], episode.states[-1]],
         connection=ModelService(repository, chat_id).for_purpose("episode_summary"),
     )
