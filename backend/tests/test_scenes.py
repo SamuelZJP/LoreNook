@@ -28,7 +28,7 @@ def test_scenes_validate_through_schema_and_select_initial_state(database):
         preview = await client.post("/api/characters/initial-state-preview",
                                     json={"state_schema": SCHEMA, "initial_state": NIGHT})
         assert preview.status_code == 200
-        assert preview.json()["世界"] == {"日期": "2026-10-19", "星期": "星期一", "时间": "21:30", "地点": "教室"}
+        assert preview.json()["世界"] == {"日期": "2026-10-19", "星期": "星期一", "时间": "21:30", "地点": "教室", "在场": {}}
         assert preview.json()["角色"]["好感度"] == 40
 
         created = (await client.post("/api/chats", json={

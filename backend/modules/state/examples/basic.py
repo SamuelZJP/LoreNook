@@ -12,6 +12,8 @@ class WorldState(StateNode):
     星期: str = "星期一"
     时间: str = "08:00"
     地点: str = "未知"
+    # Which main roles were in the main timeline this round; filled and written by the engine.
+    在场: dict[str, bool] = Field(default_factory=dict)
 
 
 class CharacterState(StateNode):

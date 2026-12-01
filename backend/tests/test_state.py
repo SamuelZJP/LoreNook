@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import update
 
 from backend.modules.state.patch import apply_operations
+from backend.modules.characters.service import initial_state
 from backend.modules.state.schema import python_initial_state, validate_state
 from backend.repository.archive import ArchiveRepository
 from backend.repository.models import Character, Chat, ChatModelBinding, ModelConfig, Round, StateSnapshot, UserIdentity
@@ -372,6 +373,10 @@ def test_editable_schema_example():
     result = validate_state(source, {"角色": {"好感度": 150, "关系": "恋人"}})
     assert result["角色"]["好感度"] == 100 and result["角色"]["关系"] == "恋人"
     assert validate_state(source, {"角色": {"好感度": -1, "关系": "恋人"}})["角色"]["关系"] == "朋友"
+    # On a world card, presence lives in 世界 and must pass the Schema on every later round.
+    state = initial_state(python_initial_state, source, {"世界": {"在场": {"角色": True}}}, ["角色"])
+    assert state["世界"]["在场"] == {"角色": True} and state["世界"]["地点"] == "未知"
+    assert validate_state(source, state)["世界"]["在场"] == {"角色": True}
 
 
 def test_state_history_lists_newest_snapshots_oldest_first(database, state_round):
