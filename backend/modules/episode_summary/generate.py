@@ -5,10 +5,10 @@ import re
 
 from backend.llm.client import ModelClient
 from backend.llm.generation import text_request, response_text
-from backend.modules.episode_summary.prompts import render_prompt, render_system
-from backend.schemas.episode_summary import GeneratedEpisode, EpisodeSummaryContext
+from backend.modules.episode_summary.prompts import render_prompt, render_role_prompt, render_role_system, render_system
+from backend.schemas.episode_summary import GeneratedEpisode, EpisodeSummaryContext, RoleEpisodeContext
 from backend.shared.errors import EpisodeSummaryError, StateUpdateError
-from backend.shared.summary_header import episode_header, with_header
+from backend.shared.summary_header import dates_header, episode_header, with_header
 
 def parse_episode(text: str) -> GeneratedEpisode:
     payload = text.strip()
@@ -43,12 +43,24 @@ def generate_episode_summary(context: EpisodeSummaryContext, client: ModelClient
         prompt = render_prompt(context)
     except StateUpdateError as error:
         raise EpisodeSummaryError(str(error)) from error
-    request = text_request(context.connection.api_type, render_system(context.user_name), prompt, json_output=True)
-    response = client.invoke(context.connection, request).response
-    try:
-        text = response_text(context.connection.api_type, response)
-    except ValueError as error:
-        raise EpisodeSummaryError("情节摘要响应必须是正常完成的单个候选，并提供非空文本") from error
-    generated = parse_episode(text)
+    generated = _call(client, context.connection, render_system(context.user_name), prompt)
     header = episode_header([record.state for record in context.rounds])
     return generated.model_copy(update={"summary": with_header(header, generated.summary)})
+
+
+def generate_role_episode(context: RoleEpisodeContext, client: ModelClient) -> GeneratedEpisode:
+    """A role's own episode over the world episode's range; the dates line comes from the range's states."""
+    if not context.units:
+        raise EpisodeSummaryError(f"{context.role} 在情节范围内没有记忆")
+    generated = _call(client, context.connection, render_role_system(context.role), render_role_prompt(context))
+    return generated.model_copy(update={"summary": with_header(dates_header(context.states), generated.summary)})
+
+
+def _call(client: ModelClient, connection, system: str, prompt: str) -> GeneratedEpisode:
+    request = text_request(connection.api_type, system, prompt, json_output=True)
+    response = client.invoke(connection, request).response
+    try:
+        text = response_text(connection.api_type, response)
+    except ValueError as error:
+        raise EpisodeSummaryError("情节摘要响应必须是正常完成的单个候选，并提供非空文本") from error
+    return parse_episode(text)

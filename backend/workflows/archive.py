@@ -16,6 +16,7 @@ from backend.shared.errors import (
 )
 from backend.workflows.episode_decision import run_episode_decision
 from backend.workflows.episode_summary import run_episode_summary
+from backend.workflows.role_episode import run_role_episode
 from backend.workflows.round_summary import run_round_summary
 from backend.workflows.world_update import run_arbitration, run_role_update, run_world_update
 
@@ -51,6 +52,8 @@ def _run_remaining(database: Database, client: ModelClient, chat_id: str, round_
                 result = run_episode_decision(database, chat_id, round_id)
             elif step == "episode_summary":
                 result = run_episode_summary(database, client, chat_id, round_id)
+            elif step == "role_episode":
+                result = run_role_episode(database, client, chat_id, round_id)
             else:
                 raise ConflictError("未知归档步骤")
             # Follow only our successful result; never adopt another request's advanced step.

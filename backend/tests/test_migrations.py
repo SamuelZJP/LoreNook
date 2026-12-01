@@ -99,3 +99,41 @@ def test_accounts_migration_on_an_empty_database_needs_no_administrator(tmp_path
     with engine.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM users")).scalar_one() == 0
     engine.dispose()
+
+
+def test_role_memory_migration_moves_presence_into_the_world_and_back(tmp_path):
+    import json
+
+    from sqlalchemy import create_engine, text
+
+    path = tmp_path / "engine.db"
+    config = migration_config(path)
+    command.upgrade(config, "c2e4a6f8b019")
+    engine = create_engine(f"sqlite:///{path.as_posix()}")
+    world = {"日期": "2026-10-19", "星期": "星期一", "时间": "08:00", "地点": ""}
+    old = {"世界": world, "甲": {"在场": True, "行动": ["散步"], "记忆": [], "心情": "好"}, "乙": {"在场": False}}
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO users (id, username, password_hash, role) VALUES ('u', 'u', 'x', 'admin')"))
+        connection.execute(text("INSERT INTO chats (id, title, owner_id) VALUES ('c', '聊天', 'u')"))
+        connection.execute(text("INSERT INTO characters (id, chat_id, name, owner_id, roles) "
+                                "VALUES ('k', 'c', '世界卡', 'u', '[\"甲\", \"乙\"]')"))
+        connection.execute(text("INSERT INTO character_scenes (id, character_id, name, initial_state) "
+                                "VALUES ('s', 'k', '开场', :state)"), {"state": json.dumps({"甲": {"在场": True}})})
+        connection.execute(text("INSERT INTO state_snapshots (id, chat_id, character_id, content) "
+                                "VALUES ('x', 'c', 'k', :state)"), {"state": json.dumps(old, ensure_ascii=False)})
+
+    def contents():
+        with engine.connect() as connection:
+            return (json.loads(connection.execute(text("SELECT content FROM state_snapshots")).scalar_one()),
+                    json.loads(connection.execute(text("SELECT initial_state FROM character_scenes")).scalar_one()))
+
+    command.upgrade(config, "d7e3f1a9b520")
+    state, scene = contents()
+    assert state == {"世界": world | {"在场": {"甲": True, "乙": False}}, "甲": {"心情": "好"}, "乙": {}}
+    # A partial override without 世界 keeps the Schema's; its roles start absent.
+    assert scene == {"甲": {}}
+    command.downgrade(config, "c2e4a6f8b019")
+    state, _ = contents()
+    assert state == {"世界": world, "甲": {"在场": True, "行动": [], "记忆": [], "心情": "好"},
+                     "乙": {"在场": False, "行动": [], "记忆": []}}
+    engine.dispose()

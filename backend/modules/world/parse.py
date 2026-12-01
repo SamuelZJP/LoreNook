@@ -30,16 +30,7 @@ def json_array(text: str, tag: str) -> list:
     return value
 
 
-def actions(text: str) -> list[str]:
-    value = json_array(text, "Actions")
-    if not all(isinstance(item, str) and item.strip() for item in value):
-        raise ValueError("<Actions> 的每一项必须是非空字符串")
-    return [item.strip() for item in value]
-
-
-def events(text: str) -> list[tuple[str, bool]]:
-    value = json_array(text, "Events")
-    if not all(isinstance(item, dict) and set(item) == {"内容", "重要"} and isinstance(item["内容"], str)
-               and item["内容"].strip() and isinstance(item["重要"], bool) for item in value):
-        raise ValueError("<Events> 的每一项必须是 {\"内容\": 非空字符串, \"重要\": 布尔值}")
-    return [(item["内容"].strip(), item["重要"]) for item in value]
+def text(value: str, tag: str) -> str:
+    if not value.strip():
+        raise ValueError(f"<{tag}> 不能为空")
+    return value.strip()

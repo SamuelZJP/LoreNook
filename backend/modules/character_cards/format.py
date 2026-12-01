@@ -5,11 +5,12 @@ from typing import Annotated
 
 from pydantic import Field, JsonValue, ValidationError
 
-from backend.schemas.common import Contract, Name, NonnegativeInt, StateScriptHistory
+from backend.schemas.common import Contract, Name, StateScriptHistory
+from backend.schemas.catalog import RoleRules
 from backend.shared.errors import CharacterCardError
 
 FORMAT = "lorenook.character"
-# 2: world cards — main roles and role-owned entries.
+# 2: world cards — main roles, role-owned entries and each role's own state rules.
 VERSION = 2
 
 
@@ -42,7 +43,7 @@ class CardCharacter(Contract):
     state_script: str = ""
     state_script_history: StateScriptHistory = 0
     roles: list[str] = Field(default_factory=list)
-    role_memory_limit: NonnegativeInt = 5
+    role_rules: dict[str, RoleRules] = Field(default_factory=dict)
 
 
 class CardFile(Contract):

@@ -7,28 +7,12 @@ from backend.schemas.common import Contract, NonnegativeInt
 from backend.schemas.models import ModelConnection
 
 
-class TimeSpan(Contract):
-    """From the state before the round to the state after the main-timeline update."""
-    start_date: str
-    start_time: str
-    end_date: str
-    end_time: str
-
-
 class RoleTurn(Contract):
     name: str
-    present_before: bool
-    present_after: bool
-    # Outside the main timeline for at least part of the round, so it lives its own time.
-    acts: bool
-    # Its action log becomes memories dated `log_date`.
-    consolidate: bool
-    log_date: str
-    span: TimeSpan
-
-    @property
-    def sees_round(self) -> bool:
-        return self.present_before or self.present_after
+    # In the main timeline at some point of the round (世界.在场 after the main-timeline update).
+    present: bool
+    # The round's time span as a header: from the state before it to the main timeline's new time.
+    span: str
 
 
 class RoundText(Contract):
@@ -64,21 +48,23 @@ class RoleContext(Contract):
     chat_id: str
     round_id: str
     turn: RoleTurn
-    # The state after the main-timeline update; the role's field in it is where it starts.
+    # The state after the main-timeline update; the role's object in it is where it starts.
     state: dict[str, JsonValue]
     definitions: list[DefinitionRead]
-    # Its own memory: main-timeline history it was part of, merged with its consolidated memories.
+    # The role's own reference and update rules for its variables.
+    reference: str = ""
+    update_rules: str = ""
+    # Its memory: the world layout, each item as this role has it.
     memory: str
-    round: RoundText | None
-    memory_limit: NonnegativeInt
+    round: RoundText
     names: EngineNames
     connection: ModelConnection
 
 
 class RoleResult(Contract):
     field: dict[str, JsonValue]
-    # What it did this round, for the arbiter.
-    actions: list[str] = Field(default_factory=list)
+    # The action summary, header included, when the role was absent.
+    action: str | None = None
     skipped_operations: NonnegativeInt = 0
 
 
@@ -88,7 +74,9 @@ class ArbiterContext(Contract):
     round: RoundText
     previous: dict[str, JsonValue]
     candidate: dict[str, JsonValue]
-    actions: dict[str, list[str]]
+    # Each absent role's action summary this round.
+    actions: dict[str, str]
+    roles: list[str]
     world_definitions: list[DefinitionRead]
     names: EngineNames
     connection: ModelConnection

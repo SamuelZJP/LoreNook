@@ -8,6 +8,7 @@ from uuid import uuid4
 from pydantic import AwareDatetime, BeforeValidator, Field, JsonValue, TypeAdapter
 
 from backend.schemas.archive import ArchiveStep
+from backend.schemas.catalog import RoleRules
 from backend.schemas.chat_templates import ChatTemplateSettings
 from backend.schemas.chats import ModelPurpose
 from backend.schemas.common import Contract, Name, NonnegativeInt, StateScriptHistory
@@ -62,7 +63,7 @@ class CharacterRow(IdentityRow):
     state_script: str = ""
     state_script_history: StateScriptHistory = 0
     roles: list[str] = Field(default_factory=list)
-    role_memory_limit: NonnegativeInt = 5
+    role_rules: dict[str, RoleRules] = Field(default_factory=dict)
 
 
 class SceneRow(IdentifiedRow):
@@ -137,6 +138,21 @@ class EpisodeRow(TimestampedRow):
     created_by_round_id: RecordId | None = None
 
 
+class RoleActionRow(IdentifiedRow):
+    chat_id: RecordId
+    round_id: RecordId
+    role: Name
+    summary: Name
+
+
+class RoleEpisodeRow(IdentifiedRow):
+    chat_id: RecordId
+    episode_id: RecordId
+    role: Name
+    title: str = ""
+    summary: Name
+
+
 class ChatTemplateRow(OwnedRow, TimestampedRow):
     name: Name
     is_default: bool = False
@@ -196,5 +212,5 @@ ROW_SCHEMAS = {
     "chats": ChatRow, "characters": CharacterRow, "character_scenes": SceneRow, "user_identities": IdentityRow,
     "definitions": DefinitionRow, "writing_presets": PresetRow, "model_configs": ModelRow,
     "chat_model_bindings": BindingRow, "rounds": RoundRow, "state_snapshots": StateRow, "episodes": EpisodeRow,
-    "chat_templates": ChatTemplateRow,
+    "role_actions": RoleActionRow, "role_episodes": RoleEpisodeRow, "chat_templates": ChatTemplateRow,
 }

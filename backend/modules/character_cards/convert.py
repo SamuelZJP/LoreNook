@@ -19,7 +19,7 @@ def card_from_character(character: CharacterRead, media: MediaWriter) -> CardCha
         scenes=[CardScene(name=s.name, description=s.description, first_message=s.first_message,
                           initial_state=s.initial_state) for s in sorted(character.scenes, key=lambda s: s.order)],
         **character.model_dump(include={"state_schema", "state_reference", "state_update_rules", "state_script",
-                                        "state_script_history", "roles", "role_memory_limit"}),
+                                        "state_script_history", "roles", "role_rules"}),
     )
 
 

@@ -114,8 +114,8 @@ class Character(Owned, Identified, Timestamped, Base):
     state_script_history: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Main roles: each name is a top-level state key simulated by its own isolated model call.
     roles: Mapped[list[str]] = mapped_column(JSON(none_as_null=True), default=list, server_default="[]")
-    # How many unimportant memories a role keeps; important ones are never forgotten.
-    role_memory_limit: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    # Each role's own state reference and update rules: {name: {"reference": str, "update_rules": str}}.
+    role_rules: Mapped[dict[str, Any]] = mapped_column(JSON(none_as_null=True), default=dict, server_default="{}")
     # Checked by the schemas: a constraint here would rebuild a table many others cascade from.
     __table_args__ = (UniqueConstraint("id", "chat_id"),)
 
@@ -236,7 +236,7 @@ class Round(Identified, Timestamped, Base):
         UniqueConstraint("id", "chat_id"),
         CheckConstraint("round_no >= 1", name="positive_number"),
         CheckConstraint("archive_step IN ('world_update', 'role_update', 'arbitration', 'round_summary', "
-                        "'episode_decision', 'episode_summary', 'complete')", name="valid_step"),
+                        "'episode_decision', 'episode_summary', 'role_episode', 'complete')", name="valid_step"),
         CheckConstraint(
             "(episode_required IS NULL AND episode_start_round_id IS NULL AND episode_end_round_id IS NULL) OR "
             "(episode_required IS NOT NULL AND episode_required = 0 AND episode_start_round_id IS NULL AND episode_end_round_id IS NULL) OR "
@@ -278,8 +278,8 @@ class StateSnapshot(Identified, Timestamped, Base):
 
 
 class ArchivePart(Base):
-    """An engine step's partial result for the pending round: `world` (the whole state after the world
-    update) or a role's name (that role's new field). Removed once the round's state is saved."""
+    """A step's partial result for the pending round, kept until the step saves them all: `world` (the state
+    after the main timeline) or a role's name (its object and action, or its own episode)."""
     __tablename__ = "archive_parts"
     chat_id: Mapped[str] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"))
     round_id: Mapped[str] = mapped_column(String(36), primary_key=True)
@@ -307,6 +307,34 @@ class Episode(Identified, Timestamped, Base):
                              name="fk_episodes_end", deferrable=True, initially="DEFERRED"),
         ForeignKeyConstraint(["created_by_round_id", "chat_id"], ["rounds.id", "rounds.chat_id"],
                              name="fk_episodes_creator", deferrable=True, initially="DEFERRED"),
+    )
+
+
+class RoleAction(Identified, Base):
+    """What an absent role did during one round: its unit of memory where the world has the round."""
+    __tablename__ = "role_actions"
+    chat_id: Mapped[str] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"), index=True)
+    round_id: Mapped[str] = mapped_column(String(36))
+    role: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(Text)
+    __table_args__ = (
+        UniqueConstraint("round_id", "role"),
+        CheckConstraint("length(trim(summary)) > 0", name="nonempty_summary"),
+        ForeignKeyConstraint(["round_id", "chat_id"], ["rounds.id", "rounds.chat_id"], ondelete="CASCADE"),
+    )
+
+
+class RoleEpisode(Identified, Base):
+    """A role's own episode over a world episode's range, for a role absent in some round of it."""
+    __tablename__ = "role_episodes"
+    chat_id: Mapped[str] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"), index=True)
+    episode_id: Mapped[str] = mapped_column(ForeignKey("episodes.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text, default="", server_default="")
+    summary: Mapped[str] = mapped_column(Text)
+    __table_args__ = (
+        UniqueConstraint("episode_id", "role"),
+        CheckConstraint("length(trim(summary)) > 0", name="nonempty_summary"),
     )
 
 

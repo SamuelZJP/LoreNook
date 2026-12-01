@@ -2,8 +2,6 @@
 
 from collections.abc import Callable
 
-from backend.modules.world.contract import PRESENT, SYSTEM_FIELDS
-
 
 def _tokens(path) -> list[str] | None:
     if not isinstance(path, str) or not path.startswith("/"):
@@ -12,13 +10,18 @@ def _tokens(path) -> list[str] | None:
 
 
 def world_scope(roles: list[str]) -> Callable[[list[str]], bool]:
-    """Everything outside the roles, plus each role's presence."""
-    return lambda tokens: tokens[0] not in roles or tokens[1:] == [PRESENT]
+    """Everything outside the roles' objects, `世界.在场` included."""
+    return lambda tokens: tokens[0] not in roles
 
 
 def role_scope(name: str) -> Callable[[list[str]], bool]:
-    """Inside the role's own object, except its system fields."""
-    return lambda tokens: tokens[0] == name and len(tokens) >= 2 and tokens[1] not in SYSTEM_FIELDS
+    """Inside the role's own object."""
+    return lambda tokens: tokens[0] == name and len(tokens) >= 2
+
+
+def roles_scope(roles: list[str]) -> Callable[[list[str]], bool]:
+    """Inside any role's object: the arbiter never decides the world."""
+    return lambda tokens: tokens[0] in roles and len(tokens) >= 2
 
 
 def within(operations: list, scope: Callable[[list[str]], bool]) -> tuple[list, int]:

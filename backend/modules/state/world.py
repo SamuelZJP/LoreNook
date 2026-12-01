@@ -3,6 +3,15 @@
 from datetime import date, time
 import re
 
+# Which main roles were in the main timeline during the round: {name: bool}. Written by the main timeline only.
+PRESENT = "在场"
+
+
+def is_present(world: object, name: str) -> bool:
+    """Whether a role was in the main timeline in the round that ended with this `世界`. Missing counts as present."""
+    presence = world.get(PRESENT) if isinstance(world, dict) else None
+    return not (isinstance(presence, dict) and presence.get(name) is False)
+
 
 def parse_date(value: object) -> date:
     if not isinstance(value, str) or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None:

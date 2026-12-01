@@ -1,41 +1,34 @@
-"""The world card's roster, and the system fields every role's top-level state object carries."""
+"""The world card's roster in the state: every role has its own object, and `世界.在场` says who was in the
+main timeline. A role's object has no system fields; it belongs wholly to the role."""
 
 from copy import deepcopy
 
-from backend.modules.state.world import parse_date
-
-PRESENT, ACTIONS, MEMORIES = "在场", "行动", "记忆"
-# Written by the engine itself: presence by the main-timeline model, actions and memories by code.
-SYSTEM_FIELDS = (PRESENT, ACTIONS, MEMORIES)
-MEMORY_DATE, MEMORY_TEXT, MEMORY_IMPORTANT = "日期", "内容", "重要"
-
-
-def _check_memory(item) -> None:
-    if (not isinstance(item, dict) or set(item) != {MEMORY_DATE, MEMORY_TEXT, MEMORY_IMPORTANT}
-            or not isinstance(item[MEMORY_TEXT], str) or not isinstance(item[MEMORY_IMPORTANT], bool)):
-        raise ValueError(f"{MEMORIES} 的每一项必须恰好包含 {MEMORY_DATE}、{MEMORY_TEXT}、{MEMORY_IMPORTANT}")
-    parse_date(item[MEMORY_DATE])
+from backend.modules.state.world import PRESENT, is_present
 
 
 def with_roles(state: dict, roles: list[str]) -> dict:
-    """Fill each role's missing system fields with their empty values, then check them. Raises ValueError."""
+    """Fill each role's missing presence with false, then check the roster. Raises ValueError."""
     result = deepcopy(state)
     for name in roles:
-        field = result.get(name)
-        if not isinstance(field, dict):
+        if not isinstance(result.get(name), dict):
             raise ValueError(f"主要角色「{name}」在状态中必须是对象")
-        field.setdefault(PRESENT, False)
-        field.setdefault(ACTIONS, [])
-        field.setdefault(MEMORIES, [])
-        if not isinstance(field[PRESENT], bool):
-            raise ValueError(f"{name}.{PRESENT} 必须是布尔值")
-        if not isinstance(field[ACTIONS], list) or not all(isinstance(item, str) for item in field[ACTIONS]):
-            raise ValueError(f"{name}.{ACTIONS} 必须是字符串列表")
-        if not isinstance(field[MEMORIES], list):
-            raise ValueError(f"{name}.{MEMORIES} 必须是列表")
-        try:
-            for item in field[MEMORIES]:
-                _check_memory(item)
-        except ValueError as error:
-            raise ValueError(f"{name}.{error}") from None
+    world = result.get("世界")
+    if not isinstance(world, dict):
+        raise ValueError("世界 必须存在且为对象")
+    if not roles and PRESENT not in world:
+        return result
+    presence = world.setdefault(PRESENT, {})
+    if not isinstance(presence, dict):
+        raise ValueError(f"世界.{PRESENT} 必须是对象")
+    unknown = sorted(set(presence) - set(roles))
+    if unknown:
+        raise ValueError(f"世界.{PRESENT} 含有不在主要角色表中的名字：{'、'.join(unknown)}")
+    for name in roles:
+        presence.setdefault(name, False)
+        if not isinstance(presence[name], bool):
+            raise ValueError(f"世界.{PRESENT}.{name} 必须是布尔值")
     return result
+
+
+def present(state: dict, name: str) -> bool:
+    return is_present(state.get("世界"), name)

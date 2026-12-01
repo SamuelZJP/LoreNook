@@ -14,6 +14,7 @@ Markers in the user input control the mock models (they reach every prompt that 
     [[fail-arbitration]]      first arbiter call fails; retry succeeds
     [[fail-round_summary]]    first round-summary call fails; retry succeeds
     [[fail-episode_summary]]  first episode-summary call fails; retry succeeds
+    [[fail-role_episode]]     each role's first episode call fails; retry asks only those roles again
     [[bad-output]]            writing returns text without <content> (preset parse rejects it)
     [[recall]]                memory recall picks the first candidate of each pass
     [[fail-memory_recall]]    first memory-recall call fails; retry succeeds
@@ -73,12 +74,14 @@ def classify(body: dict, system: str) -> str:
         return "memory_recall"
     if "主时空" in system:
         return "world_update"
-    if "一个角色" in system:
+    if "<knowledge>" in system:
         return "role_update"
     if "裁决者" in system:
         return "arbitration"
     if "连续回合" in system:
         return "episode_summary"
+    if "经历写成一个事件" in system:
+        return "role_episode"
     if body.get("tools") or "game_content" in json.dumps(body, ensure_ascii=False):
         return "writing"
     if "记忆记录者" in system:
@@ -137,16 +140,16 @@ def handler(request: httpx.Request) -> httpx.Response:
             patch = json.dumps([{"op": "replace", "path": "/世界/日期", "value": date}], ensure_ascii=False)
         text = f"<Analysis>模拟结算。</Analysis>\n<JSONPatch>{patch}</JSONPatch>"
     elif step == "role_update":
-        name = re.search(r'<role_identity name="(.+?)">', rest)
-        text = "<JSONPatch>[]</JSONPatch>"
-        if "<Actions>" in rest:
-            text += f'<Actions>["{name[1] if name else "角色"}在别处忙自己的事（模拟）"]</Actions>'
-        if "<Events>" in rest:
-            text += '<Events>[{"内容": "度过了平常的一天（模拟）", "重要": false}]</Events>'
+        name = re.match(r"<role>\n你是(.+?)。", system)
+        text = f"<Action>{name[1] if name else '角色'}在别处忙自己的事（模拟）。</Action>" if "<Action>" in system else ""
+        text += "<JSONPatch>[]</JSONPatch>"
     elif step == "arbitration":
         text = "<JSONPatch>[]</JSONPatch>"
     elif step == "episode_summary":
         text = json.dumps({"title": "模拟情节", "summary": "这是一段模拟的情节摘要。" * 12},
+                          ensure_ascii=False)
+    elif step == "role_episode":
+        text = json.dumps({"title": "模拟角色情节", "summary": "这是一段模拟的角色情节摘要。" * 4},
                           ensure_ascii=False)
     else:
         text = "这是一段模拟的回合摘要。"

@@ -2,8 +2,9 @@
 
 from dataclasses import dataclass
 
-from backend.modules.memory.layout import plan_layout, validate_layout, witnessed_layout
-from backend.modules.memory.render import render_dated, render_materials, render_timeline
+from backend.modules.memory.layout import plan_layout, validate_layout
+from backend.modules.memory.render import render_materials, render_timeline
+from backend.modules.memory.role import RoleSources, render_role
 from backend.modules.memory.sources import MemorySources
 from backend.repository.models import Chat, UserIdentity
 from backend.repository.queries import Repository
@@ -55,12 +56,21 @@ class MemoryService:
         identity = self.repository.get(UserIdentity, self.repository.owner_id(chat_id, UserIdentity))
         return render_materials(layout or snapshot.layout, snapshot.sources, identity.name)
 
-    def witnessed(self, chat_id: str, witnessed: set[int], extra: list[tuple[str, str]]) -> str:
-        """One role's memory: the assembled layout cut to the rounds it saw, merged with its own dated lines."""
+    def role(self, chat_id: str, name: str) -> str:
+        """One role's memory: the assembled layout, each item as this role has it."""
         snapshot = self.snapshot(chat_id)
         identity = self.repository.get(UserIdentity, self.repository.owner_id(chat_id, UserIdentity))
-        return render_dated(witnessed_layout(snapshot.layout, snapshot.sources, witnessed), snapshot.sources,
-                            extra, identity.name)
+        return render_role(snapshot.layout, snapshot.sources, self._role_sources(chat_id, name, snapshot.sources),
+                           identity.name)
+
+    def _role_sources(self, chat_id: str, name: str, sources: MemorySources) -> RoleSources:
+        numbers = {record.id: number for number, record in sources.rounds.items()}
+        actions = {numbers[round_id]: text for round_id, text in self.repository.role_actions(chat_id, name).items()
+                   if round_id in numbers}
+        own = self.repository.role_episodes(chat_id, name)
+        episodes = {number: episode.model_copy(update={"title": own[episode.id][0], "summary": own[episode.id][1]})
+                    for number, episode in sources.episodes.items() if episode.id in own}
+        return RoleSources(name=name, actions=actions, episodes=episodes)
 
     def timeline(self, chat_id: str) -> ChatMemory:
         snapshot = self.snapshot(chat_id)

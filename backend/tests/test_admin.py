@@ -62,7 +62,7 @@ def test_schema_and_full_snapshot_are_read_only_and_secrets_are_explicit(databas
     async def scenario(client):
         schema = (await client.get("/api/admin/schema")).json()
         assert {entry["name"] for entry in schema} == set(TABLES)
-        assert len(schema) == 20
+        assert len(schema) == 22
         bindings = next(entry for entry in schema if entry["name"] == "chat_model_bindings")
         assert bindings["primary_key"] == ["chat_id", "purpose"]
         assert "api_key" in next(entry for entry in schema if entry["name"] == "model_configs")["row_schema"]["properties"]
@@ -87,7 +87,10 @@ def test_create_complete_graph_in_one_batch_with_forward_references(database):
         create("episodes", id="episode", chat_id="chat", start_round_id="r1", end_round_id="r1",
                created_by_round_id="r2", summary=" 情节\r\n"),
         create("state_snapshots", id="s0", chat_id="chat", character_id="character", content={"世界": WORLD}),
-        create("state_snapshots", id="s1", chat_id="chat", character_id="character", round_id="r1", content={"世界": WORLD, "值": 1}),
+        create("state_snapshots", id="s1", chat_id="chat", character_id="character", round_id="r1",
+               content={"世界": WORLD | {"在场": {"甲": False}}, "值": 1}),
+        create("role_actions", id="action", chat_id="chat", round_id="r1", role="甲", summary="甲在别处"),
+        create("role_episodes", id="role-episode", chat_id="chat", episode_id="episode", role="甲", summary="甲的情节"),
         create("state_snapshots", id="s2", chat_id="chat", character_id="character", round_id="r2", content={"世界": WORLD, "值": True}),
         create("rounds", id="r2", chat_id="chat", round_no=2, user_input="", ai_output="原文二",
                summary="摘要二", archive_step="complete", episode_required=True,
@@ -225,7 +228,8 @@ def test_edit_primary_key_and_scope_rebuilds_all_references_atomically(database,
 
 
 @pytest.mark.parametrize("case", ["missing_state", "missing_initial", "missing_character", "missing_identity",
-    "gap", "pending_old", "missing_episode", "future_episode", "skip_history", "premature_state"])
+    "gap", "pending_old", "missing_episode", "future_episode", "skip_history", "premature_state",
+    "action_while_present", "role_episode_while_present"])
 def test_inconsistent_graph_is_rejected_and_entire_batch_rolled_back(database, managed_history, case):
     ids = managed_history
     before = database_contents(database)
@@ -244,6 +248,11 @@ def test_inconsistent_graph_is_rejected_and_entire_batch_rolled_back(database, m
         "skip_history": [edit("episodes", ids["episode"], start_round_id=ids["rounds"][1]),
                          edit("rounds", ids["rounds"][5], episode_start_round_id=ids["rounds"][1])],
         "premature_state": [edit("rounds", ids["rounds"][-1], archive_step="world_update", summary=None, episode_required=None)],
+        # Without 世界.在场 every role counts as present: no action and no episode of its own.
+        "action_while_present": [create("role_actions", chat_id=ids["chat_id"], round_id=ids["rounds"][0], role="甲",
+                                        summary="不该存在")],
+        "role_episode_while_present": [create("role_episodes", chat_id=ids["chat_id"], episode_id=ids["episode"],
+                                              role="甲", summary="不该存在")],
     }[case]
     async def scenario(client):
         result = await apply(client, [edit("chats", ids["chat_id"], title="不应部分保存")] + operations)

@@ -6,9 +6,9 @@ from backend.schemas.common import Contract, Name
 from backend.schemas.episode_summary import EpisodeRead
 
 PendingStep = Literal["world_update", "role_update", "arbitration", "round_summary", "episode_decision",
-                      "episode_summary"]
+                      "episode_summary", "role_episode"]
 ArchiveStep = Literal["world_update", "role_update", "arbitration", "round_summary", "episode_decision",
-                      "episode_summary", "complete"]
+                      "episode_summary", "role_episode", "complete"]
 # Steps before the round's state is saved.
 ENGINE_STEPS = ("world_update", "role_update", "arbitration")
 

@@ -1,5 +1,6 @@
 """Cross-row rules for the final database state of an administrative batch."""
 
+from backend.modules.state.world import is_present
 from backend.schemas.archive import ENGINE_STEPS
 from backend.shared.errors import ConflictError
 
@@ -43,7 +44,7 @@ def check_consistency(tables: dict[str, list[dict]]) -> None:
             _require(has_summary == (step in ("episode_decision", "episode_summary", "complete")),
                      "回合摘要与归档步骤不一致")
             _require(has_decision == (step in ("episode_summary", "complete")), "情节判定与归档步骤不一致")
-            _require(has_episode == (step == "complete" and record["episode_required"] is True),
+            _require(has_episode == (step in ("role_episode", "complete") and record["episode_required"] is True),
                      "情节结果与产生回合的归档步骤不一致")
 
         def selected(start_id, end_id, creator=None):
@@ -64,7 +65,7 @@ def check_consistency(tables: dict[str, list[dict]]) -> None:
             creator = by_id.get(episode["created_by_round_id"])
             if episode["created_by_round_id"] is not None:
                 _require(creator is not None, "情节产生回合必须属于当前聊天")
-                _require(creator["archive_step"] == "complete" and creator["episode_required"] is True,
+                _require(creator["archive_step"] in ("role_episode", "complete") and creator["episode_required"] is True,
                          "已保存情节必须对应已完成且需要情节的产生回合")
                 _require((episode["start_round_id"], episode["end_round_id"]) ==
                          (creator["episode_start_round_id"], creator["episode_end_round_id"]),
@@ -74,7 +75,30 @@ def check_consistency(tables: dict[str, list[dict]]) -> None:
             start_no, end_no = selected(episode["start_round_id"], episode["end_round_id"], creator)
             _require(start_no == next_unrepresented, "情节必须从最早未归纳回合开始，不得重复覆盖或跳过历史")
             next_unrepresented = end_no + 1
+        _check_role_memory(tables, cid, by_id, states, episodes)
         if rounds and rounds[-1]["archive_step"] == "episode_summary":
             creator = rounds[-1]
             start_no, _ = selected(creator["episode_start_round_id"], creator["episode_end_round_id"], creator)
             _require(start_no == next_unrepresented, "待生成情节必须从最早未归纳回合开始")
+
+
+def _check_role_memory(tables: dict[str, list[dict]], chat_id: str, rounds: dict, states: dict, episodes: list[dict]):
+    """A role's action belongs to a saved round it was absent from; its episode to an episode of this chat it
+    was absent somewhere in, saved only once the episode's own step is done."""
+    def absent(round_id: str, role: str) -> bool:
+        return round_id in states and not is_present(states[round_id]["content"].get("世界"), role)
+
+    for row in tables["role_actions"]:
+        if row["chat_id"] == chat_id:
+            _require(row["round_id"] in rounds, "角色行动的回合必须属于当前聊天")
+            _require(absent(row["round_id"], row["role"]), "角色行动只能属于该角色不在场且已保存状态的回合")
+    by_id = {row["id"]: row for row in episodes}
+    for row in tables["role_episodes"]:
+        if row["chat_id"] == chat_id:
+            episode = by_id.get(row["episode_id"])
+            _require(episode is not None, "角色情节必须对应当前聊天的情节")
+            creator = rounds.get(episode["created_by_round_id"])
+            _require(creator is None or creator["archive_step"] == "complete", "角色情节只能在情节归档完成后存在")
+            start, end = rounds[episode["start_round_id"]]["round_no"], rounds[episode["end_round_id"]]["round_no"]
+            covered = [record["id"] for record in rounds.values() if start <= record["round_no"] <= end]
+            _require(any(absent(round_id, row["role"]) for round_id in covered), "角色情节只属于该角色未全程在场的情节")

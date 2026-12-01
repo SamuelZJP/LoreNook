@@ -6,8 +6,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, aliased
 
 from backend.repository.models import (
-    ArchivePart, Base, Character, CharacterScene, Chat, ChatModelBinding, ChatTemplate, Definition, Episode, MediaFile, ModelConfig, Round,
-    StateSnapshot, UserIdentity, WritingPreset,
+    ArchivePart, Base, Character, CharacterScene, Chat, ChatModelBinding, ChatTemplate, Definition, Episode, MediaFile, ModelConfig,
+    RoleAction, RoleEpisode, Round, StateSnapshot, UserIdentity, WritingPreset,
 )
 from backend.shared.errors import ConflictError, NotFoundError
 
@@ -160,13 +160,16 @@ class Repository:
             StateSnapshot.round_id, StateSnapshot.content["世界"],
         ).where(StateSnapshot.chat_id == chat_id, StateSnapshot.round_id.is_not(None))).all())
 
-    def presence(self, chat_id: str, name: str) -> dict[int, bool]:
-        """Whether `<name>.在场` is true in the state each round ended in, by round number; the initial state is 0."""
-        # The whole object keeps JSON types; SQLite would extract a boolean as 1 or 0.
-        rows = self.session.execute(
-            select(Round.round_no, StateSnapshot.content[name]).select_from(StateSnapshot)
-            .outerjoin(Round, StateSnapshot.round_id == Round.id).where(StateSnapshot.chat_id == chat_id))
-        return {number or 0: isinstance(field, dict) and field.get("在场") is True for number, field in rows}
+    def role_actions(self, chat_id: str, role: str) -> dict[str, str]:
+        """A role's action summaries by round ID."""
+        return dict(self.session.execute(select(RoleAction.round_id, RoleAction.summary).where(
+            RoleAction.chat_id == chat_id, RoleAction.role == role)).all())
+
+    def role_episodes(self, chat_id: str, role: str) -> dict[str, tuple[str, str]]:
+        """A role's own episodes as (title, summary), by the world episode's ID."""
+        return {episode_id: (title, summary) for episode_id, title, summary in self.session.execute(select(
+            RoleEpisode.episode_id, RoleEpisode.title, RoleEpisode.summary,
+        ).where(RoleEpisode.chat_id == chat_id, RoleEpisode.role == role))}
 
     def archive_parts(self, round_id: str) -> dict[str, object]:
         return {part.part: part.content for part in self.session.scalars(

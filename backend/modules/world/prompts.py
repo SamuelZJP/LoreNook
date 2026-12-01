@@ -1,4 +1,4 @@
-"""Prompts of the three engine models. The main-timeline prompt is settled; the role and arbiter prompts are
+"""Prompts of the three engine models. The main-timeline and role prompts are settled; the arbiter prompt is
 still TEMPORARY, just enough to run the pipeline. The previous state-update prompt is kept in `prompt-backup/`.
 Each prompt is plain tagged sections, rendered last from data the engine already decided.
 """
@@ -10,7 +10,7 @@ WORLD_SYSTEM = """<role>
 </role>
 
 <scope>
-你负责世界（日期、星期、时间、地点）、{{user}}以及除主要角色以外的全部变量，还有每个主要角色的"在场"。主要角色的其他变量由他们各自负责，你看不到，也不修改。
+你负责世界（日期、星期、时间、地点、在场）、{{user}}以及除主要角色以外的全部变量。主要角色的变量由他们各自负责，你看不到，也不修改。
 </scope>
 
 <principles>
@@ -65,33 +65,66 @@ WORLD_PROMPT = """<world_entries>
 把 <state> 推进到 <round> 结束时。<recent_memories> 是此前的记忆，只用于理解来龙去脉。
 </instruction>"""
 
-ROLE_SYSTEM = "你是世界中的一个角色。"
+ROLE_SYSTEM = """<role>
+你是{{name}}。你在这个世界里按自己的性格、处境和目的生活。
+</role>
+
+<knowledge>
+你只知道 <world_entries>、<role_identity>、<role_state>、<memory> 以及本回合给你的其他资料。别人心里怎么想、你没经历过的事，你都不知道。
+</knowledge>
+
+<principles>
+- 按自己的性格、处境、目的和情绪行事。
+- 变量按 <reference> 与 <update_rules> 更新，依据只有你本回合的经历。
+</principles>
+
+<perspective>
+<round> 与 <memory> 的叙述中，“我”“你”都指{{user}}；引语中的人称按说话人理解。
+</perspective>
+
+<output_format>
+{{output_format}}
+不使用 Markdown 代码围栏。
+</output_format>"""
+
+# Fragments of the role's output format, picked by code from its plan, in this order.
+ROLE_ACTION = """<Action>
+你在 <time_span> 中做的事，写成一条记忆。你不在{{user}}所在的场景中，不能接触那里的人；想对他们做的事只能写成打算，如"决定明天给林远打电话"。只写以后还会影响你的事；没有这样的事时，用一句话写明这段时间在做什么。省略主语，其他人物用名字称呼。
+</Action>"""
+
+ROLE_PATCH = """<JSONPatch>
+对自己变量的修改，JSON Patch 数组，只用 add、replace、remove，路径以 /{{name}}/ 开头；没有变化则为 []。
+</JSONPatch>"""
+
 ROLE_PROMPT = """<world_entries>
 {{world_entries}}
 </world_entries>
 
-<role_identity name="{{name}}">
+<role_identity>
 {{role_entries}}
 </role_identity>
 
-<role_state>
-{{role_state}}
-</role_state>
+<reference>
+{{reference}}
+</reference>
+
+<update_rules>
+{{update_rules}}
+</update_rules>
 
 <memory>
 {{memory}}
 </memory>
 
-<time_span>{{time_span}}</time_span>
-{{scene}}
-<instruction>
-你就是{{name}}。根据你所知道的一切，更新你自己的变量。
-{{tasks}}
-</instruction>
+<role_state>
+{{role_state}}
+</role_state>
 
-<output_format>
-{{output_format}}
-</output_format>"""
+<time_span>{{time_span}}</time_span>
+{{round}}
+<instruction>
+以{{name}}的身份度过本回合，按 <output_format> 输出。
+</instruction>"""
 
 ARBITER_SYSTEM = "你是世界引擎的裁决者。"
 ARBITER_PROMPT = """<world_entries>
@@ -115,7 +148,7 @@ ARBITER_PROMPT = """<world_entries>
 </role_actions>
 
 <instruction>
-<candidate_state> 由多个模型分别更新而成。只修正其中互相矛盾的事实，不新增情节，不改动没有冲突的变量。没有冲突时输出空数组。
+<candidate_state> 由多个模型分别更新而成。主要角色（{{roles}}）的变量若与世界或彼此矛盾，修正这些角色变量；世界和其他变量不能改。不新增情节，不改动没有冲突的变量。没有冲突时输出空数组。
 </instruction>
 
 <output_format>

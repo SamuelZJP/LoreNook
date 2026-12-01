@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 
 from backend.cli import run as run_cli
 from backend.config import Settings
+from backend.demo.graph import account_rows, copy_rows
 from backend.demo.models import DemoPass
 from backend.demo.passes import DemoPasses, Limits, status
 from backend.demo.policy import ALLOWED
@@ -14,13 +15,16 @@ from backend.demo.sweeper import sweep
 from backend.main import create_app
 from backend.modules.accounts.service import AccountService
 from backend.repository.accounts import AccountRepository
+from backend.repository.archive import ArchiveRepository
 from backend.repository.models import (
-    Character, Chat, ChatTemplate, LoginSession, MediaFile, ModelConfig, User, UserIdentity, WritingPreset,
+    Character, Chat, ChatTemplate, LoginSession, MediaFile, ModelConfig, RoleAction, RoleEpisode, User, UserIdentity,
+    WritingPreset,
 )
 from backend.repository.queries import Repository
 from backend.shared.hooks import AppHooks
 from backend.shared.scope import SYSTEM, scoped
 from backend.tests.conftest import TEST_USERNAME, add_user, sign_in
+from backend.tests.state_fixtures import WORLD
 
 
 @pytest.fixture
@@ -219,3 +223,27 @@ def test_command_line_links(database):
     lines.clear()
     run_cli(["demo", "list"], database, out=lines.append)
     assert "已失效" in lines[0]
+
+
+def test_role_memory_is_copied_with_its_chat(database, chat):
+    chat_id, _ = chat
+    with database.transaction() as session:
+        repo = ArchiveRepository(session)
+        first = repo.create_round(chat_id, "输入", "<content>正文</content>")
+        repo.save_state(first.id, {"世界": WORLD | {"在场": {"甲": False}}}, actions={"甲": "甲在别处"})
+        repo.save_summary(first.id, "摘要")
+        repo.save_decision(first.id)
+        second = repo.create_round(chat_id, "输入", "<content>正文</content>")
+        repo.save_state(second.id, {"世界": WORLD})
+        repo.save_summary(second.id, "摘要")
+        repo.save_decision(second.id, start_round_id=first.id, end_round_id=first.id)
+        repo.save_episode(second.id, "情节", next_step="role_episode")
+        repo.save_role_episodes(second.id, {"甲": ("标题", "甲的情节")})
+        template_id = repo.get(Chat, chat_id).owner_id
+    copy_id = add_user(database, "copy", "demo")
+    with scoped(SYSTEM), database.transaction() as session:
+        mapping = copy_rows(session, account_rows(session, template_id), template_id, copy_id)
+        actions = session.scalars(select(RoleAction).where(RoleAction.chat_id == mapping[chat_id])).all()
+        episodes = session.scalars(select(RoleEpisode).where(RoleEpisode.chat_id == mapping[chat_id])).all()
+    assert [(row.round_id, row.summary) for row in actions] == [(mapping[first.id], "甲在别处")]
+    assert [row.summary for row in episodes] == ["甲的情节"]

@@ -1,4 +1,4 @@
-"""The world engine: main timeline, isolated roles, arbiter, and what each role remembers."""
+"""The world engine: main timeline, isolated roles, arbiter, and role memory on the world memory's track."""
 
 import json
 import re
@@ -7,126 +7,116 @@ import httpx
 import pytest
 
 from backend.llm.client import ModelClient
-from backend.modules.memory.layout import witnessed_layout
-from backend.modules.memory.render import render_dated
+from backend.modules.memory.role import RoleSources, absent_roles, render_role
 from backend.modules.memory.sources import MemorySources
-from backend.modules.world.apply import apply_role, forget
+from backend.modules.world.apply import apply_role
 from backend.modules.world.contract import with_roles
 from backend.modules.world.plan import plan_role
-from backend.modules.world.scope import role_scope, within, world_scope
+from backend.modules.world.scope import role_scope, roles_scope, within, world_scope
 from backend.repository.archive import ArchiveRepository
-from backend.repository.models import Character, ChatModelBinding, Definition, ModelConfig
+from backend.repository.models import Character, ChatModelBinding, Definition, ModelConfig, RoleAction, RoleEpisode
 from backend.repository.queries import Repository
 from backend.schemas.archive import ArchiveConfirm
 from backend.schemas.memory import ArchivedRound, EpisodeMemory, MemoryLayout, MemorySegment
 from backend.shared.errors import ArchiveExecutionError
+from backend.shared.summary_header import dates_header, span_header
 from backend.tests.state_fixtures import WORLD
 from backend.tests.test_catalog_api import run_api
 from backend.workflows.archive import confirm_archive, retry_archive
 
 
-def role(present=False, actions=(), memories=(), **extra):
-    return {"在场": present, "行动": list(actions), "记忆": list(memories), **extra}
+def state(time="08:00", date="2026-10-19", present=None, **roles):
+    world = WORLD | {"时间": time, "日期": date}
+    if present is not None:
+        world["在场"] = present
+    return {"世界": world, **roles}
 
 
-def state(time="08:00", date="2026-10-19", **roles):
-    return {"世界": WORLD | {"时间": time, "日期": date}, **roles}
+# Plain data: plan, headers, scopes, contract
+
+def test_plan_reads_presence_and_the_time_span():
+    turn = plan_role("甲", state(), state("09:30", present={"甲": True}))
+    assert (turn.present, turn.span) == (True, "2026-10-19 08:00—09:30")
+    turn = plan_role("甲", state("22:00"), state("07:00", "2026-10-20", present={"甲": False}))
+    assert (turn.present, turn.span) == (False, "2026-10-19 22:00—2026-10-20 07:00")
 
 
-# Plain data: plan, apply, scopes
-
-@pytest.mark.parametrize("before,after,log,date,acts,consolidate", [
-    (False, False, ["a"], "2026-10-19", True, False),
-    (False, False, ["a"], "2026-10-20", True, True),
-    (False, False, [], "2026-10-20", True, False),
-    (False, True, ["a"], "2026-10-19", True, True),
-    (True, True, ["a"], "2026-10-20", False, True),
-    (True, False, [], "2026-10-19", True, False),
-])
-def test_plan_decides_acting_and_consolidation(before, after, log, date, acts, consolidate):
-    turn = plan_role("甲", state(甲=role(before, log)), state("09:00", date, 甲=role(after, log)))
-    assert (turn.acts, turn.consolidate, turn.log_date) == (acts, consolidate, "2026-10-19")
-    assert turn.sees_round == (before or after)
-    assert (turn.span.start_time, turn.span.end_date, turn.span.end_time) == ("08:00", date, "09:00")
+def test_role_episode_header_has_dates_only():
+    assert dates_header([state(), state(date="2026-10-21")]) == "2026-10-19—2026-10-21"
+    assert dates_header([state(), state("23:00")]) == "2026-10-19"
+    assert span_header(state(), state("08:30")) == "2026-10-19 08:00—08:30"
 
 
-def test_forget_keeps_important_and_newest_unimportant():
-    items = [{"日期": "2026-10-19", "内容": str(n), "重要": n in (0, 3)} for n in range(6)]
-    assert [item["内容"] for item in forget(items, 2)] == ["0", "3", "4", "5"]
-    assert [item["内容"] for item in forget(items, 0)] == ["0", "3"]
-
-
-def test_apply_consolidates_forgets_appends_and_protects_system_fields():
-    old = [{"日期": "2026-10-18", "内容": "旧事", "重要": False}]
-    field = role(False, ["吃冰激凌", "散步"], old, 服装="校服")
-    turn = plan_role("甲", state(甲=field), state(date="2026-10-20", 甲=field))
-    result, skipped = apply_role(field, turn, actions=["睡觉"], events=[("吃冰激凌后散步", False), ("约定", True)],
-                                 operations=[{"op": "replace", "path": "/甲/服装", "value": "睡衣"},
-                                             {"op": "replace", "path": "/甲/记忆", "value": []},
-                                             {"op": "replace", "path": "/甲/在场", "value": True},
-                                             {"op": "replace", "path": "/乙/服装", "value": "x"},
-                                             {"op": "replace", "path": "", "value": {}}],
-                                 memory_limit=1)
-    assert skipped == 4
-    assert result["服装"] == "睡衣" and result["在场"] is False and result["行动"] == ["睡觉"]
-    assert [item["内容"] for item in result["记忆"]] == ["吃冰激凌后散步", "约定"]
-
-
-def test_role_in_main_timeline_all_round_adds_no_actions():
-    field = role(True, [])
-    turn = plan_role("甲", state(甲=field), state(甲=field))
-    result, _ = apply_role(field, turn, actions=["不该出现"], events=[], operations=[], memory_limit=5)
-    assert result["行动"] == []
-
-
-def test_world_scope_keeps_roles_to_presence():
+def test_scopes_keep_each_model_to_its_part():
     operations = [{"op": "replace", "path": "/世界/时间", "value": "09:00"},
-                  {"op": "replace", "path": "/甲/在场", "value": True},
+                  {"op": "replace", "path": "/世界/在场/甲", "value": True},
                   {"op": "replace", "path": "/甲/服装", "value": "x"},
                   {"op": "replace", "path": "/甲", "value": {}},
                   {"op": "replace", "path": "", "value": {}},
                   {"op": "replace", "path": "/灾难", "value": "地震"}, "坏操作"]
     kept, dropped = within(operations, world_scope(["甲"]))
     assert dropped == 3 and [item if isinstance(item, str) else item["path"] for item in kept] == [
-        "/世界/时间", "/甲/在场", "/灾难", "坏操作"]
-    assert within([{"op": "add", "path": "/甲/新", "value": 1}, {"op": "add", "path": "/甲~1x/a", "value": 1}],
+        "/世界/时间", "/世界/在场/甲", "/灾难", "坏操作"]
+    kept, dropped = within(operations, roles_scope(["甲"]))
+    assert [item if isinstance(item, str) else item["path"] for item in kept] == ["/甲/服装", "坏操作"]
+    assert within([{"op": "add", "path": "/甲/新", "value": 1}, {"op": "add", "path": "/乙/a", "value": 1}],
                   role_scope("甲"))[1] == 1
 
 
-def test_with_roles_fills_and_checks_system_fields():
-    assert with_roles({"世界": WORLD, "甲": {}}, ["甲"])["甲"] == role()
-    for bad in ({"世界": WORLD}, {"世界": WORLD, "甲": {"在场": "是"}},
-                {"世界": WORLD, "甲": {"记忆": [{"日期": "坏", "内容": "x", "重要": True}]}},
-                {"世界": WORLD, "甲": {"行动": [1]}}):
+def test_apply_role_keeps_to_its_own_object():
+    result, skipped = apply_role({"服装": "校服"}, "甲", [
+        {"op": "replace", "path": "/甲/服装", "value": "睡衣"}, {"op": "replace", "path": "/世界/在场/甲", "value": True},
+        {"op": "replace", "path": "/甲/不存在", "value": 1}])
+    assert result == {"服装": "睡衣"} and skipped == 2
+
+
+def test_with_roles_fills_and_checks_presence():
+    filled = with_roles({"世界": WORLD, "甲": {}, "乙": {}}, ["甲", "乙"])
+    assert filled["世界"]["在场"] == {"甲": False, "乙": False} and filled["甲"] == {}
+    assert "在场" not in with_roles({"世界": WORLD}, [])["世界"]
+    for bad in ({"世界": WORLD}, {"世界": WORLD | {"在场": {"甲": "是"}}, "甲": {}},
+                {"世界": WORLD | {"在场": {"丙": True}}, "甲": {}}, {"世界": WORLD | {"在场": []}, "甲": {}}):
         with pytest.raises(ValueError):
             with_roles(bad, ["甲"])
 
 
-# Memory a role witnessed
+# Plain data: a role's memory is the world layout, item by item
 
-def sources(count=6):
+def sources(presence):
+    """Rounds 1–6 on consecutive days; `presence` is 甲's per round. Episodes: 1–2 and 3–4."""
     rounds = [ArchivedRound(id=f"r{n}", round_no=n, user_input=f"输入{n}", ai_output=f"<content>正文{n}</content>",
-                            summary=f"摘要{n}", world=WORLD | {"日期": f"2026-10-{18 + n:02}"}) for n in range(1, count + 1)]
-    episodes = [] if count < 4 else [EpisodeMemory(id="e1", start_round_id="r1", end_round_id="r2", start_round_no=1, end_round_no=2,
+                            summary=f"摘要{n}", world=WORLD | {"日期": f"2026-10-{18 + n:02}", "在场": {"甲": present}})
+              for n, present in enumerate(presence, start=1)]
+    episodes = [EpisodeMemory(id="e1", start_round_id="r1", end_round_id="r2", start_round_no=1, end_round_no=2,
                               summary="情节一"),
                 EpisodeMemory(id="e2", start_round_id="r3", end_round_id="r4", start_round_no=3, end_round_no=4,
                               summary="情节二")]
     return MemorySources.build(rounds, episodes)
 
 
-def test_witnessed_layout_keeps_whole_episodes_splits_partial_and_drops_unseen():
-    layout = MemoryLayout(memory=[MemorySegment(kind="episode", numbers=[1, 2]), MemorySegment(kind="summary", numbers=[5])],
-                          recent_rounds=[6])
-    seen = witnessed_layout(layout, sources(), {1, 2, 4, 6})
-    assert seen == MemoryLayout(memory=[MemorySegment(kind="episode", numbers=[1]), MemorySegment(kind="summary", numbers=[4])],
-                                recent_rounds=[6])
-    assert witnessed_layout(layout, sources(), set()) == MemoryLayout(memory=[], recent_rounds=[])
+LAYOUT = MemoryLayout(memory=[MemorySegment(kind="episode", numbers=[1, 2]), MemorySegment(kind="summary", numbers=[5])],
+                      recent_rounds=[6])
 
 
-def test_dated_memory_puts_own_memories_first_on_the_same_date():
-    layout = MemoryLayout(memory=[MemorySegment(kind="summary", numbers=[1, 2])], recent_rounds=[3])
-    text = render_dated(layout, sources(3), [("2026-10-20", "2026-10-20 自己的事"), ("2026-10-30", "2026-10-30 后来")], "我")
-    assert text.index("摘要1") < text.index("自己的事") < text.index("摘要2") < text.index("<plot>\n正文3") < text.index("后来")
+def test_role_memory_substitutes_each_item():
+    world = sources([True, True, True, False, False, True])
+    own = RoleSources(name="甲", actions={4: "行动4", 5: "行动5"},
+                      episodes={2: world.episodes[2].model_copy(update={"summary": "甲的情节二"})})
+    text = render_role(LAYOUT, world, own, "我")
+    # Present throughout: the world's episode. Absent somewhere: its own. Absent rounds: its actions.
+    assert text == "情节一\n甲的情节二\n行动5\n\n2026-10-24—08:00\n\n<我>\n输入6\n</我>\n\n<plot>\n正文6\n</plot>"
+
+
+def test_role_memory_before_role_episodes_falls_back_to_units():
+    world = sources([True, True, True, False, False, False])
+    text = render_role(LAYOUT, world, RoleSources(name="甲", actions={4: "行动4", 6: "行动6"}, episodes={}), "我")
+    # Episode 2 has no role episode: round 3 as summary, round 4 as action. Round 5 has no action: left out.
+    assert text == "情节一\n摘要3\n行动4\n行动6"
+
+
+def test_absent_roles_need_their_own_episode():
+    worlds = [WORLD | {"在场": {"甲": True, "乙": False}}, WORLD | {"在场": {"甲": True, "乙": True}}]
+    assert absent_roles(["甲", "乙"], worlds) == ["乙"]
 
 
 # The whole pipeline
@@ -141,10 +131,11 @@ def world_chat(database, chat):
         repo = Repository(session)
         character = repo.get(Character, character_id)
         character.roles = ROLES
+        character.role_rules = {"甲": {"reference": "甲的变量说明", "update_rules": "甲的更新规则"}}
         repo.add(Definition(character_id=character_id, content="世界公共词条"))
         repo.add(Definition(character_id=character_id, content="甲的秘密", role="甲"))
         repo.add(Definition(character_id=character_id, content="乙的秘密", role="乙"))
-        repo.latest_state(character_id).content = state(甲=role(True, 服装="校服"), 乙=role(False, ["上学"]))
+        repo.latest_state(character_id).content = state(present={"甲": True, "乙": False}, 甲={"服装": "校服"}, 乙={})
         model = repo.add(ModelConfig(chat_id=chat_id, name="引擎", api_type="google_generate_content",
                                      base_url="https://provider.test/v1beta", model="test"))
         for purpose in ("world", "role", "arbiter", "round_summary", "episode_summary"):
@@ -167,28 +158,35 @@ def engine_handler(prompts, *, fail_role=None, new_day=False):
             prompts.setdefault("world", []).append(prompt)
             prompts.setdefault("world_system", []).append(system)
             patch = [{"op": "replace", "path": "/世界/时间", "value": "09:00"},
+                     {"op": "replace", "path": "/世界/在场/甲", "value": True},
+                     {"op": "replace", "path": "/世界/在场/乙", "value": False},
                      {"op": "replace", "path": "/乙/服装", "value": "越界"}]
             if new_day:
                 patch.append({"op": "replace", "path": "/世界/日期", "value": "2026-10-20"})
             return text_response(f"<Analysis>过了一小时。</Analysis>\n"
                                  f"<JSONPatch>{json.dumps(patch, ensure_ascii=False)}</JSONPatch>")
-        if "一个角色" in system:
-            name = re.search(r'<role_identity name="(.+?)">', prompt)[1]
+        if "<knowledge>" in system:
+            name = re.match(r"<role>\n你是(.+?)。", system)[1]
             prompts.setdefault(name, []).append(prompt)
+            prompts.setdefault(f"{name}_system", []).append(system)
             if name == fail_role and name not in failed:
                 failed.add(name)
                 return text_response("没有标签")
-            parts = [f'<JSONPatch>[{{"op": "add", "path": "/{name}/心情", "value": "好"}}]</JSONPatch>']
-            if "<Actions>" in prompt:
-                parts.append(f'<Actions>["{name}写作业"]</Actions>')
-            if "<Events>" in prompt:
-                parts.append('<Events>[{"内容": "上了一天学", "重要": false}]</Events>')
+            parts = [f"<Action>{name}写作业</Action>"] if "<Action>" in system else []
+            parts.append(f'<JSONPatch>[{{"op": "add", "path": "/{name}/心情", "value": "好"}}]</JSONPatch>')
             return text_response("".join(parts))
         if "裁决者" in system:
             prompts.setdefault("arbiter", []).append(prompt)
-            return text_response('<JSONPatch>[{"op": "replace", "path": "/甲/心情", "value": "平静"}]</JSONPatch>')
+            return text_response('<JSONPatch>[{"op": "replace", "path": "/甲/心情", "value": "平静"},'
+                                 '{"op": "replace", "path": "/世界/地点", "value": "裁决者改不了"}]</JSONPatch>')
+        if "<memories>" in prompt:
+            prompts.setdefault("role_episode", []).append(prompt)
+            return text_response(json.dumps({"title": "乙的日子", "summary": "乙独自过了几天。"}, ensure_ascii=False))
+        if "<rounds>" in prompt:
+            prompts.setdefault("episode", []).append(prompt)
+            return text_response(json.dumps({"title": "情节", "summary": "几天的事。"}, ensure_ascii=False))
         prompts.setdefault("summary", []).append(prompt)
-        return text_response("2026/10/19—09:00—教室\n" + "甲和乙各自度过了这一段时间，互不知情。" * 10)
+        return text_response("甲和乙各自度过了这一段时间，互不知情。")
     return handler
 
 
@@ -207,24 +205,29 @@ def test_round_runs_world_then_isolated_roles_then_arbiter(database, world_chat)
     progress = confirm(database, chat_id, engine_handler(prompts, new_day=True))
     assert progress.round.archive_step == "complete"
     saved = progress.state.content
-    assert saved["世界"]["时间"] == "09:00"
-    # The main timeline cannot reach inside a role; the arbiter can.
+    assert saved["世界"]["时间"] == "09:00" and saved["世界"]["在场"] == {"甲": True, "乙": False}
+    # The main timeline cannot reach inside a role; the arbiter can, and only there.
     assert "服装" not in saved["乙"] and saved["甲"]["心情"] == "平静" and saved["乙"]["心情"] == "好"
-    # 甲 was in the main timeline all round: frozen sub-timeline. 乙 lived its own time and its day became memory.
-    assert saved["甲"]["行动"] == [] and saved["甲"]["服装"] == "校服"
-    assert saved["乙"]["行动"] == ["乙写作业"]
-    assert saved["乙"]["记忆"] == [{"日期": "2026-10-19", "内容": "上了一天学", "重要": False}]
-    # Each role sees the world and only its own entries; only the role in the scene sees the plot.
+    assert saved["世界"]["地点"] == "" and saved["甲"]["服装"] == "校服"
+    # Only the absent role writes an action, kept with a header of its own time.
+    with database.read() as session:
+        actions = [(row.role, row.summary) for row in session.query(RoleAction)]
+    assert actions == [("乙", "2026-10-19 08:00—2026-10-20 09:00\n乙写作业")]
+    # Each role sees the world and only its own entries and rules; only the present role sees the plot.
     first, second = prompts["甲"][0], prompts["乙"][0]
     assert "世界公共词条" in first and "甲的秘密" in first and "乙的秘密" not in first
     assert "乙的秘密" in second and "甲的秘密" not in second
+    assert "<reference>\n甲的变量说明\n</reference>" in first and "<reference>\n（无）\n</reference>" in second
     assert "甲在教室里和用户说话" in first and "甲在教室里和用户说话" not in second
-    assert "<Actions>" not in first and "<Actions>" in second and "<Events>" in second
-    assert "乙写作业" in prompts["arbiter"][0]
+    assert "<time_span>2026-10-19 08:00—2026-10-20 09:00</time_span>" in first
+    first_system, second_system = prompts["甲_system"][0], prompts["乙_system"][0]
+    assert "<Action>" not in first_system and "<Action>" in second_system
+    assert "{{" not in first_system + second_system and "路径以 /乙/ 开头" in second_system
+    assert "2026-10-19 08:00—2026-10-20 09:00\n乙写作业" in prompts["arbiter"][0]
     # The main timeline: rules in the system prompt with the user's name, material then the task.
     world, system = prompts["world"][0], prompts["world_system"][0]
     assert "{{" not in system and "<principles>" in system and "<principles>" not in world
-    assert "<recent_memories>\n（无）" in world and "<roles>甲、乙</roles>" in world
+    assert "<recent_memories>\n（无）" in world and "<roles>甲、乙</roles>" in world and "在场" in world
     assert world.index("<state>") < world.index("<round>") < world.index("<instruction>")
     with database.read() as session:
         assert Repository(session).archive_parts(progress.round.id) == {}
@@ -249,21 +252,40 @@ def test_failed_role_is_retried_alone(database, world_chat):
     assert len(prompts["world"]) == 1 and len(prompts["甲"]) == 1 and len(prompts["乙"]) == 2
 
 
-def test_role_remembers_only_rounds_it_witnessed(database, world_chat):
-    chat_id, character_id = world_chat
+def history(database, chat_id, count, date="2026-10-19"):
+    """`count` archived rounds: 甲 present, 乙 absent with an action each."""
     with database.transaction() as session:
         repo = ArchiveRepository(session)
-        for number, (甲, 乙) in enumerate([(True, False), (True, False)], start=1):
+        for number in range(1, count + 1):
             record = repo.create_round(chat_id, f"输入{number}", f"<content>第{number}轮正文</content>")
-            repo.save_state(record.id, state(f"08:0{number}", 甲=role(甲), 乙=role(乙)))
+            repo.save_state(record.id, state(f"08:0{number}", date, present={"甲": True, "乙": False}, 甲={}, 乙={}),
+                            actions={"乙": f"乙第{number}轮的事"})
             repo.save_summary(record.id, f"摘要{number}")
             repo.save_decision(record.id)
-        previous = record.id
+        return record.id
+
+
+def test_each_role_remembers_its_own_track(database, world_chat):
+    chat_id, _ = world_chat
+    previous = history(database, chat_id, 2)
     prompts = {}
     confirm(database, chat_id, engine_handler(prompts), previous)
-    assert "第1轮正文" in prompts["甲"][0] and "第2轮正文" in prompts["甲"][0]
-    assert "第1轮正文" not in prompts["乙"][0] and "第2轮正文" not in prompts["乙"][0]
+    assert "第1轮正文" in prompts["甲"][0] and "第2轮正文" in prompts["甲"][0] and "乙第1轮的事" not in prompts["甲"][0]
+    assert "第1轮正文" not in prompts["乙"][0] and "乙第1轮的事\n乙第2轮的事" in prompts["乙"][0]
     assert "<recent_memories>\n摘要1\n摘要2\n</recent_memories>" in prompts["world"][0]
+
+
+def test_episode_gives_each_role_absent_from_it_its_own(database, world_chat):
+    chat_id, _ = world_chat
+    previous = history(database, chat_id, 5)
+    prompts = {}
+    progress = confirm(database, chat_id, engine_handler(prompts, new_day=True), previous)
+    assert progress.round.archive_step == "complete" and progress.episode is not None
+    # 甲 was present throughout, so the world episode is its own; 乙 gets one from its actions.
+    assert len(prompts["role_episode"]) == 1 and "乙第1轮的事\n乙第2轮的事" in prompts["role_episode"][0]
+    with database.read() as session:
+        rows = [(row.role, row.episode_id, row.title, row.summary) for row in session.query(RoleEpisode)]
+    assert rows == [("乙", progress.episode.id, "乙的日子", "2026-10-19\n乙独自过了几天。")]
 
 
 def test_card_without_roles_saves_after_the_main_timeline(database, chat):
@@ -279,7 +301,7 @@ def test_card_without_roles_saves_after_the_main_timeline(database, chat):
     assert set(prompts) == {"world", "world_system", "summary"}
 
 
-def test_roster_and_entry_roles_are_checked(database):
+def test_roster_entry_roles_and_role_rules_are_checked(database):
     async def scenario(client):
         state_value = {"世界": WORLD, "甲": {}}
         base = {"name": "世界卡", "scenes": [{"name": "开场", "initial_state": state_value}]}
@@ -287,12 +309,17 @@ def test_roster_and_entry_roles_are_checked(database):
         assert (await client.post("/api/characters", json=base | {"roles": ["甲", "甲"]})).status_code == 422
         unknown = base | {"roles": ["甲"], "definitions": [{"content": "x", "role": "乙"}]}
         assert (await client.post("/api/characters", json=unknown)).status_code == 422
+        rules = base | {"roles": ["甲"], "role_rules": {"乙": {"reference": "x"}}}
+        assert (await client.post("/api/characters", json=rules)).status_code == 422
         missing = base | {"roles": ["甲", "乙"]}
         assert (await client.post("/api/characters", json=missing)).status_code == 422
-        created = await client.post("/api/characters", json=base | {"roles": ["甲"], "definitions": [{"content": "x", "role": "甲"}]})
+        created = await client.post("/api/characters", json=base | {
+            "roles": ["甲"], "definitions": [{"content": "x", "role": "甲"}], "role_rules": {"甲": {"reference": "r"}}})
         assert created.status_code == 201, created.text
+        assert created.json()["role_rules"] == {"甲": {"reference": "r", "update_rules": ""}}
         path = f"/api/characters/{created.json()['id']}"
         assert (await client.patch(path, json={"roles": []})).status_code == 409
+        assert (await client.patch(path, json={"role_rules": {"乙": {}}})).status_code == 409
         definitions = f"{path}/definitions"
         assert (await client.post(definitions, json={"content": "y", "role": "乙"})).status_code == 409
         assert (await client.post(definitions, json={"content": "y", "role": "甲"})).status_code == 201
@@ -301,6 +328,7 @@ def test_roster_and_entry_roles_are_checked(database):
         chat = await client.post("/api/chats", json={"title": "聊天", "character_id": created.json()["id"],
                                                       "user_identity_id": (await client.post("/api/user-identities", json={"name": "我"})).json()["id"]})
         assert chat.status_code == 201, chat.text
-        assert chat.json()["latest_state"]["content"]["甲"] == role()
+        latest = chat.json()["latest_state"]["content"]
+        assert latest["甲"] == {} and latest["世界"]["在场"] == {"甲": False}
         assert chat.json()["character"]["roles"] == ["甲"]
     run_api(database, scenario)

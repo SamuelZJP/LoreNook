@@ -9,6 +9,7 @@ from backend.schemas.memory import (
 )
 from backend.shared.content import extract_content
 from backend.shared.errors import ConflictError, StateUpdateError
+from backend.shared.summary_header import round_header
 
 
 def render_round(record: ArchivedRound, user_name: str) -> str:
@@ -17,10 +18,9 @@ def render_round(record: ArchivedRound, user_name: str) -> str:
         content = extract_content(record.ai_output)
     except StateUpdateError:  # Edited or imported rounds may have no valid tag: all of it is the body.
         content = record.ai_output
-    world = record.world or {}
     user_input = record.user_input.strip()
     return "\n\n".join(filter(None, (
-        "—".join(filter(None, (world.get("日期"), world.get("时间"), world.get("地点")))),
+        round_header({"世界": record.world or {}}),
         user_input and f"<{user_name}>\n{user_input}\n</{user_name}>",
         f"<plot>\n{content.strip()}\n</plot>",
     )))
@@ -74,35 +74,6 @@ def render_materials(layout: MemoryLayout, sources: MemorySources, user_name: st
         memory=_memory_text(layout, sources, user_name),
         recent_rounds=[RecentRound(**_round_fields(sources.rounds[number])) for number in layout.recent_rounds],
     )
-
-
-def render_dated(layout: MemoryLayout, sources: MemorySources, extra: list[tuple[str, str]], user_name: str) -> str:
-    """The layout's memory and recent rounds as one text, merged with dated lines from elsewhere by date.
-    On the same date the extra lines come first. Lines sit together; blank lines set each full round apart."""
-    def date(round_no: int) -> str:
-        return (sources.rounds[round_no].world or {}).get("日期") or ""
-
-    items = []  # (date, extra first, position, is_round, text)
-    for position, item in enumerate(_memory_items(layout, sources)):
-        if item.kind == "episode":
-            items.append((date(item.start_round_no), 1, position, False, render_episode(item)))
-        elif item.kind == "summary":
-            items.append((date(item.round_no), 1, position, False, item.summary))
-        else:
-            items.append((date(item.round_no), 1, position, True, render_round(sources.rounds[item.round_no], user_name)))
-    offset = len(items)
-    items += [(date(number), 1, offset + index, True, render_round(sources.rounds[number], user_name))
-              for index, number in enumerate(layout.recent_rounds)]
-    items += [(day, 0, index, False, text) for index, (day, text) in enumerate(extra)]
-    items.sort(key=lambda item: item[:3])
-    blocks = []
-    for is_round, group in groupby(items, key=lambda item: item[3]):
-        texts = [item[4] for item in group]
-        if is_round:
-            blocks.extend(texts)
-        else:
-            blocks.append("\n".join(texts))
-    return "\n\n".join(blocks)
 
 
 def render_timeline(layout: MemoryLayout, sources: MemorySources, settings: MemorySettings) -> MemoryTimeline:

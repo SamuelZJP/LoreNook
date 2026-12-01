@@ -8,6 +8,7 @@ from backend.repository.models import Character, CharacterScene
 from backend.repository.queries import Repository
 from backend.schemas.catalog import (
     CharacterCreate, CharacterPatch, CharacterRead, SceneInput, SceneRead, check_entry_roles, check_roster,
+    check_rule_roles,
 )
 from backend.shared.errors import ConflictError, NotFoundError, StateInitializationError
 
@@ -78,6 +79,7 @@ class CharacterService:
             check_roster(roles)
             check_entry_roles(roles, [item.role for item in (
                 payload.definitions if payload.definitions is not None else self.definitions.read(character_id=record.id))])
+            check_rule_roles(roles, payload.role_rules if payload.role_rules is not None else record.role_rules)
         except ValueError as error:
             raise ConflictError(str(error)) from None
         if fields & {"state_schema", "scenes", "roles"}:

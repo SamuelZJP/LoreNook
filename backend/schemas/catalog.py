@@ -18,6 +18,19 @@ def check_roster(names: list[str]) -> list[str]:
     return names
 
 
+def check_rule_roles(roles: list[str], rule_roles) -> None:
+    """Role rules exist only for listed roles. Raises ValueError."""
+    unknown = sorted(set(rule_roles) - set(roles))
+    if unknown:
+        raise ValueError(f"角色状态规则的角色不在主要角色表中：{'、'.join(unknown)}")
+
+
+class RoleRules(Contract):
+    """One role's own state reference and update rules, read by that role's model only."""
+    reference: str = ""
+    update_rules: str = ""
+
+
 def check_entry_roles(roles: list[str], entry_roles) -> None:
     """Every entry belongs to the world (None) or to a listed role. Raises ValueError."""
     unknown = sorted({role for role in entry_roles if role is not None and role not in roles})
@@ -98,10 +111,16 @@ class CharacterCreate(IdentityCreate):
     state_script_history: StateScriptHistory = 0
     # Main roles; each is a top-level state key. Empty keeps the engine to the main timeline alone.
     roles: list[str] = Field(default_factory=list)
-    role_memory_limit: NonnegativeInt = 5
+    # Each role's own state reference and update rules; `state_reference`/`state_update_rules` are the world's.
+    role_rules: dict[str, RoleRules] = Field(default_factory=dict)
 
     def entry_roles(self) -> list[str]:
         return check_roster(self.roles)
+
+    @model_validator(mode="after")
+    def check_role_rules(self):
+        check_rule_roles(self.roles, self.role_rules)
+        return self
 
 
 class CharacterPatch(IdentityPatch):
@@ -112,7 +131,7 @@ class CharacterPatch(IdentityPatch):
     state_script: str | None = None
     state_script_history: StateScriptHistory | None = None
     roles: list[str] | None = None
-    role_memory_limit: NonnegativeInt | None = None
+    role_rules: dict[str, RoleRules] | None = None
 
 
 class CharacterRead(CharacterCreate):

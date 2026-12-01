@@ -31,7 +31,8 @@ class EpisodeRead(Contract):
 class EpisodeSummaryResult(Contract):
     chat_id: str
     round_id: str
-    archive_step: Literal["complete"] = "complete"
+    # `role_episode` when some role was absent in the episode's range.
+    archive_step: Literal["role_episode", "complete"] = "complete"
     episode: EpisodeRead
 
 
@@ -63,4 +64,24 @@ class EpisodeSummaryContext(Contract):
     rounds: list[EpisodeSourceRound]
     first_message: str | None = None
     bridge: EpisodeBridgeRound | None = None
+    roles: list[str] = Field(default_factory=list)
     connection: ModelConnection
+
+
+class RoleEpisodeContext(Contract):
+    """One role's units over a world episode's range, in order: round summaries where it was present, its
+    actions where it was absent."""
+    chat_id: str
+    round_id: str
+    role: str
+    user_name: str
+    units: list[str]
+    # The states the range's first and last rounds ended with, for the dates header.
+    states: list[dict[str, JsonValue]]
+    connection: ModelConnection
+
+
+class RoleEpisodeResult(Contract):
+    chat_id: str
+    round_id: str
+    archive_step: Literal["complete"] = "complete"

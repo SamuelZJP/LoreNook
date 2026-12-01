@@ -4,6 +4,7 @@ from backend.llm.client import ModelClient
 from backend.llm.recording import recorded_workflow
 from backend.modules.definitions.renderer import substitute_names
 from backend.modules.episode_summary.generate import generate_episode_summary
+from backend.modules.memory.role import absent_roles
 from backend.modules.models.service import ModelService
 from backend.repository.archive import ArchiveRepository
 from backend.repository.database import Database
@@ -45,19 +46,25 @@ def _context(repository: ArchiveRepository, chat_id: str, round_id: str) -> Epis
             repository.opening_scene(character.id).first_message, user_name=identity.name, character_name=character.name,
         ) if selected[0].round_no == 1 else None,
         bridge=EpisodeBridgeRound.model_validate(bridge) if bridge is not None else None,
-        connection=ModelService(repository, chat_id).for_purpose("episode_summary"),
+        roles=list(character.roles), connection=ModelService(repository, chat_id).for_purpose("episode_summary"),
     )
 
 
 @recorded_workflow("episode_summary")
 def run_episode_summary(database: Database, client: ModelClient, chat_id: str, round_id: str) -> EpisodeSummaryResult:
-    def save(repository, generated):
-        saved = repository.save_episode(round_id, generated.summary, title=generated.title)
-        return EpisodeSummaryResult(chat_id=chat_id, round_id=round_id, episode=EpisodeRead.model_validate(saved))
+    def generate(context: EpisodeSummaryContext):
+        absent = absent_roles(context.roles, [record.state.get("世界") for record in context.rounds])
+        return generate_episode_summary(context, client), "role_episode" if absent else "complete"
+
+    def save(repository, result):
+        generated, next_step = result
+        saved = repository.save_episode(round_id, generated.summary, title=generated.title, next_step=next_step)
+        return EpisodeSummaryResult(chat_id=chat_id, round_id=round_id, archive_step=next_step,
+                                    episode=EpisodeRead.model_validate(saved))
 
     return run_archive_step(
         database, round_id=round_id, step="episode_summary",
         load=lambda repository: _context(repository, chat_id, round_id),
-        generate=lambda context: generate_episode_summary(context, client), save=save,
+        generate=generate, save=save,
         failures=(EpisodeSummaryError,), changed_message="情节摘要生成期间输入已变化，请重新执行当前步骤",
     )

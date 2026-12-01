@@ -1,5 +1,6 @@
-"""Episode memory prompt. The rules sit in the system prompt; the user prompt carries the material and closes
-with the task. The dates and places line is added by code, so the model writes only the title and body."""
+"""Episode memory prompts: the world's, and a role's own over the same range (TEMPORARY, to be discussed).
+The rules sit in the system prompt; the user prompt carries the material and closes with the task. The dates
+(and places) line is added by code, so the model writes only the title and body."""
 
 import re
 
@@ -93,3 +94,31 @@ def render_prompt(context) -> str:
         PROMPT, state=yaml.safe_dump(context.rounds[-1].state, allow_unicode=True, sort_keys=False).strip(),
         previous=previous, rounds="\n\n".join(rounds),
     )
+
+
+ROLE_SYSTEM = """<role>
+你是互动小说的记忆记录者。你把{{name}}在一段时间里的经历写成一个事件的记忆。
+</role>
+
+<output_format>
+只输出一个 JSON 对象：{"title": "标题", "summary": "记忆正文"}
+- title：不超过 20 字。
+- summary：一段话，以名字称呼人物。不以日期、时间开头，系统会自动添加。
+不输出 JSON 以外的内容或代码围栏。
+</output_format>"""
+
+ROLE_PROMPT = """<memories>
+{{memories}}
+</memories>
+
+<instruction>
+把 <memories> 写成{{name}}的一个事件的记忆，并为它起标题。
+</instruction>"""
+
+
+def render_role_system(name: str) -> str:
+    return _fill(ROLE_SYSTEM, name=name)
+
+
+def render_role_prompt(context) -> str:
+    return _fill(ROLE_PROMPT, memories="\n".join(unit.strip() for unit in context.units), name=context.role)
