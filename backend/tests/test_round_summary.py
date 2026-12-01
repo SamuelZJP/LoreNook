@@ -20,6 +20,7 @@ from backend.tests.test_writing import database_contents
 from backend.workflows.round_summary import run_round_summary
 
 SUMMARY = " 2026-10-20 09:30，教室。角色与用户交换了重要消息。\r\n约定稍后见面。\n"
+SAVED = "2026-10-20—09:30—教室\n" + SUMMARY.strip()  # The code adds the date and place line.
 STATE = {"世界": {"日期": "2026-10-20", "时间": "09:30", "地点": "教室"}, "年龄": 17}
 
 
@@ -66,9 +67,8 @@ def test_generation_uses_current_state_and_saves_only_summary_and_step(database,
         text = body["contents"][0]["parts"][0]["text"]
         assert "日期: '2026-10-20'" in text and "时间: 09:30" in text and "地点: 教室" in text
         assert "日期: 2026-10-19" not in text and "年龄: 17" in text
-        assert "用户的输入\r\n" in text and " 正文\r\n " in text
+        assert "用户的输入" in text and "<plot>\n正文\n</plot>" in text
         assert "不应提供" not in text and "broken(" not in text and "{{ missing }}" not in text
-        assert "角色" in text and "身份" in text
         return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [
             {"thought": True, "text": "不进入摘要的原生思考"},
             {"text": SUMMARY[:14]}, {"text": SUMMARY[14:]},
@@ -79,8 +79,8 @@ def test_generation_uses_current_state_and_saves_only_summary_and_step(database,
         result = await client.post(root + "/round-summary")
         assert result.status_code == 200, result.text
         assert result.json() == {"chat_id": ids["chat_id"], "round_id": ids["round_id"],
-                                 "archive_step": "episode_decision", "summary": SUMMARY}
-        assert (await client.get(root + "/summary")).json()["summary"] == SUMMARY
+                                 "archive_step": "episode_decision", "summary": SAVED}
+        assert (await client.get(root + "/summary")).json()["summary"] == SAVED
         assert (await client.post(root + "/round-summary")).status_code == 409
         # A saved summary alone does not complete archiving or permit manual editing.
         assert (await client.put(root + "/summary", json={"summary": "不能修改"})).status_code == 409
@@ -88,7 +88,7 @@ def test_generation_uses_current_state_and_saves_only_summary_and_step(database,
     run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
     assert len(calls) == 1
     assert_round_only_changed(before, database_contents(database), ids["round_id"],
-                               summary=SUMMARY, archive_step="episode_decision")
+                               summary=SAVED, archive_step="episode_decision")
 
 
 @pytest.mark.parametrize("bad", [
@@ -117,11 +117,11 @@ def test_bad_response_is_not_saved_and_can_be_retried(database, summary_round, b
         assert failed_row["archive_error"]
         assert_round_only_changed(before, after_failure, ids["round_id"], archive_error=failed_row["archive_error"])
         retry = await client.post(path)
-        assert retry.status_code == 200 and retry.json()["summary"] == SUMMARY
+        assert retry.status_code == 200 and retry.json()["summary"] == SAVED
     run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
     assert len(calls) == 2
     assert_round_only_changed(before, database_contents(database), ids["round_id"],
-                               summary=SUMMARY, archive_step="episode_decision", archive_error=None)
+                               summary=SAVED, archive_step="episode_decision", archive_error=None)
 
 
 @pytest.mark.parametrize("failure,status", [("http", 502), ("timeout", 504), ("network", 502), ("json", 502), ("body", 422)])
@@ -300,7 +300,7 @@ def test_recent_summaries_window_includes_episode_covered_rounds(database, summa
         prompt = json.loads(request.content)["contents"][0]["parts"][0]["text"]
         assert "旧摘要1" not in prompt and "旧摘要2" not in prompt
         if window:
-            assert prompt.index("第3回合：旧摘要3") < prompt.index("第4回合：旧摘要4") < prompt.index("第5回合：旧摘要5")
+            assert prompt.index("旧摘要3") < prompt.index("旧摘要4") < prompt.index("旧摘要5")
         else:
             assert "旧摘要" not in prompt
         assert "历史情节不进入此请求" not in prompt and "旧正文" not in prompt
@@ -309,7 +309,7 @@ def test_recent_summaries_window_includes_episode_covered_rounds(database, summa
     client = ModelClient(transport=httpx.MockTransport(handler))
     try:
         result = run_round_summary(database, client, ids["chat_id"], current_id, recent_summaries=window)
-        assert result.summary == SUMMARY and result.archive_step == "episode_decision"
+        assert result.summary == SAVED and result.archive_step == "episode_decision"
     finally:
         client.close()
 

@@ -81,7 +81,7 @@ def classify(body: dict, system: str) -> str:
         return "episode_summary"
     if body.get("tools") or "game_content" in json.dumps(body, ensure_ascii=False):
         return "writing"
-    if "摘要" in system:
+    if "记忆记录者" in system:
         return "round_summary"
     return "writing"
 
@@ -146,10 +146,10 @@ def handler(request: httpx.Request) -> httpx.Response:
     elif step == "arbitration":
         text = "<JSONPatch>[]</JSONPatch>"
     elif step == "episode_summary":
-        text = json.dumps({"title": "模拟情节", "summary": "2026/10/19-2026/10/20—某地\n" + "这是一段模拟的情节摘要。" * 12},
+        text = json.dumps({"title": "模拟情节", "summary": "这是一段模拟的情节摘要。" * 12},
                           ensure_ascii=False)
     else:
-        text = "2026/10/19—08:00—某地\n这是一段模拟的回合摘要。"
+        text = "这是一段模拟的回合摘要。"
     return google(text) if is_google else deepseek(text)
 
 

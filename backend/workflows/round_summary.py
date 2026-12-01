@@ -28,7 +28,7 @@ def _context(repository: Repository, chat_id: str, round_id: str, window: int) -
         chat_id=chat_id, round_id=round_id, round_no=record.round_no,
         user_input=record.user_input, ai_output=record.ai_output,
         state_snapshot_id=state.id, state=state.content, character_name=character.name, user_name=identity.name,
-        summaries=[f"第{r.round_no}回合：{r.summary}" for r in repository.summaries_before(chat_id, record.round_no, window)],
+        summaries=[r.summary for r in repository.summaries_before(chat_id, record.round_no, window)],
         connection=ModelService(repository, chat_id).for_purpose("round_summary"),
     )
 

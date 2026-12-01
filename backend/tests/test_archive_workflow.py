@@ -20,8 +20,15 @@ from backend.workflows.archive import confirm_archive, retry_archive
 
 INPUT = " 用户原文\r\n"
 OUTPUT = " <report_nya~>自定义思考</report_nya~>\r\n<content>本回合正文</content>\n"
-SUMMARY = " 2026/10/19—08:01—教室\n摘要原文\r\n"
-EPISODE = " 2026/10/19—2026/10/19—教室\n角色与用户在连续几轮对话中交换消息，确认此前的计划与约定。\r\n"
+SUMMARY = " 摘要原文\r\n"
+EPISODE = " 角色与用户在连续几轮对话中交换消息，确认此前的计划与约定。\r\n"
+
+
+def body(saved):
+    """A saved summary without the date and place line the code puts above the model's text."""
+    header, _, text = saved.partition("\n")
+    assert header[:4].isdigit()
+    return text
 
 
 def response(text):
@@ -106,7 +113,7 @@ def test_confirmation_runs_all_steps_and_preserves_original_text(database, archi
         record = progress["round"]
         assert record["round_no"] == 1 and record["archive_step"] == "complete"
         assert record["user_input"] == INPUT and record["ai_output"] == OUTPUT
-        assert record["summary"] == SUMMARY and record["archive_error"] is None
+        assert body(record["summary"]) == SUMMARY.strip() and record["archive_error"] is None
         assert record["episode_required"] is False and progress["episode"] is None
         assert progress["state"]["round_id"] == record["id"]
         world = progress["state"]["content"]["世界"]
@@ -134,7 +141,7 @@ def test_confirmation_generates_episode_only_when_required(database, archive_cha
         progress = result.json()
         assert progress["round"]["archive_step"] == "complete"
         assert progress["round"]["episode_required"] is True
-        assert progress["episode"]["summary"] == EPISODE
+        assert body(progress["episode"]["summary"]) == EPISODE.strip()
         assert progress["episode"]["start_round_id"] == previous[0]
         assert progress["episode"]["end_round_id"] == previous[-1]
         assert progress["episode"]["created_by_round_id"] == progress["round"]["id"]
@@ -156,8 +163,8 @@ def test_generation_failure_returns_progress_and_retry_skips_successful_steps(da
             calls.append(step)
             if failure_kind == "invalid_content":
                 text = ('没有 JSONPatch 标签的回答'
-                        if step == "world_update" else json.dumps({"title": "事件", "summary": "略"})
-                        if step == "episode_summary" else "略")
+                        if step == "world_update" else json.dumps({"title": "事件", "summary": " "})
+                        if step == "episode_summary" else " ")
                 return response(text)
             return httpx.Response(429, json={"error": "archive-secret"})
         return good(request)
@@ -208,13 +215,13 @@ def test_decision_failure_preserves_saved_results_then_resume_without_repeating_
         progress = result.json()["archive"]
         rid = progress["round"]["id"]
         assert progress["round"]["archive_step"] == "episode_decision"
-        assert progress["state"] is not None and progress["round"]["summary"] == SUMMARY
+        assert progress["state"] is not None and body(progress["round"]["summary"]) == SUMMARY.strip()
         with database.transaction() as session:
             repo = Repository(session)
             repo.state_for_round(archive_chat, previous[-1]).content = {"世界": dict(WORLD)}
         final = await client.post(root + f"/rounds/{rid}/archive/retry", json={"expected_step": "episode_decision"})
         assert final.status_code == 200 and final.json()["round"]["archive_step"] == "complete"
-        assert final.json()["episode"]["summary"] == EPISODE
+        assert body(final.json()["episode"]["summary"]) == EPISODE.strip()
     def handler(request):
         step = step_of(request)
         calls.append(step)

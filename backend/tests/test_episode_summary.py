@@ -18,6 +18,7 @@ from backend.workflows.episode_summary import run_episode_summary
 from backend.shared.errors import ConflictError
 
 TEXT = " 2026-10-19在教室发生了一系列事件，角色逐步确认了计划。\r\n最终达成约定。\n"
+SAVED = "2026-10-19\n" + TEXT.strip()  # The code adds the dates and places line.
 TITLE = "课堂约定"
 
 
@@ -57,7 +58,7 @@ def pending_episode(database, chat):
         return {"chat_id": chat[0], "character_id": chat[1], "round_id": ids[-1], "ids": ids, "model_id": model.id}
 
 
-def assert_success_changes(before, after, ids, summary=TEXT):
+def assert_success_changes(before, after, ids, summary=SAVED):
     for name in before.keys() - {"rounds", "episodes"}:
         assert before[name] == after[name]
     expected_rounds = deepcopy(before["rounds"])
@@ -84,8 +85,8 @@ def test_episode_summary_uses_selected_dialogue_summaries_and_states(database, p
         body = json.loads(request.content)
         assert body["generationConfig"] == {"candidateCount": 1, "responseMimeType": "application/json", "temperature": 0.6}
         prompt = body["contents"][0]["parts"][0]["text"]
-        assert "第 1—5 回合" in prompt and "角色" in prompt and "身份" in prompt
-        assert [prompt.index(f"回合摘要{number}\r\n") for number in range(1, 6)] == sorted(prompt.index(f"回合摘要{number}\r\n") for number in range(1, 6))
+        assert '<round number="1"' in prompt and '<round number="5"' in prompt and '<round number="6"' not in prompt
+        assert [prompt.index(f"回合摘要{number}") for number in range(1, 6)] == sorted(prompt.index(f"回合摘要{number}") for number in range(1, 6))
         assert "回合摘要6" not in prompt and "2026-10-20" not in prompt and "编号: 6" not in prompt
         assert "完整用户输入1" in prompt and "完整 AI 正文5" in prompt
         assert "完整用户输入6" not in prompt and "完整 AI 正文6" not in prompt
@@ -101,7 +102,7 @@ def test_episode_summary_uses_selected_dialogue_summaries_and_states(database, p
         result = await client.post(path)
         assert result.status_code == 200, result.text
         payload = result.json()
-        assert payload["archive_step"] == "complete" and payload["episode"]["summary"] == TEXT
+        assert payload["archive_step"] == "complete" and payload["episode"]["summary"] == SAVED
         episode = payload["episode"]
         assert episode["title"] == TITLE
         assert episode["start_round_id"] == ids["ids"][0] and episode["end_round_id"] == ids["ids"][4]
@@ -142,7 +143,7 @@ def test_invalid_text_keeps_range_and_boundary_then_retry_succeeds(database, pen
         with database.read() as session:
             assert [r.id for r in Repository(session).unrepresented_rounds(ids["chat_id"])] == ids["ids"]
         retried = await client.post(path)
-        assert retried.status_code == 200 and retried.json()["episode"]["summary"] == TEXT
+        assert retried.status_code == 200 and retried.json()["episode"]["summary"] == SAVED
     run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
     assert len(calls) == 2
     assert_success_changes(before, database_contents(database), ids)
@@ -211,7 +212,7 @@ def test_retry_keeps_saved_partial_range_without_redeciding(database, pending_ep
     def handler(request):
         calls.append(request)
         prompt = json.loads(request.content)["contents"][0]["parts"][0]["text"]
-        assert "第 1—3 回合" in prompt and "回合摘要4" not in prompt and "回合摘要5" not in prompt
+        assert '<round number="3"' in prompt and '<round number="4"' not in prompt and "回合摘要4" not in prompt and "回合摘要5" not in prompt
         return httpx.Response(429, json={}) if len(calls) == 1 else httpx.Response(200, json=text_response())
     async def scenario(client):
         path = f"/api/chats/{ids['chat_id']}/rounds/{ids['round_id']}/episode-summary"
@@ -335,10 +336,10 @@ def test_next_episode_excludes_covered_rounds_and_old_episode(database, pending_
         repo.save_decision(later[-1], start_round_id=ids["round_id"], end_round_id=later[-2])
     def handler(request):
         prompt = json.loads(request.content)["contents"][0]["parts"][0]["text"]
-        assert "第 6—10 回合" in prompt
+        assert '<round number="6"' in prompt and '<round number="10"' in prompt
         assert all(f"回合摘要{number}" in prompt for number in range(6, 11))
-        assert "回合摘要1\r\n" not in prompt and "旧情节" not in prompt and "2026-10-19" not in prompt
-        assert "回合5摘要" in prompt and "完整 AI 正文5" in prompt  # preceding covered bridge only
+        assert "<memory>\n回合摘要1\n" not in prompt and "旧情节" not in prompt and "2026-10-19" not in prompt
+        assert "<previous_round>\n<memory>\n回合摘要5" in prompt and "完整 AI 正文5" in prompt  # preceding covered bridge only
         assert "回合摘要11" not in prompt and "2026-10-21" not in prompt
         return httpx.Response(200, json=text_response(episode_json("2026/10/20 角色与用户继续交换消息，并确认下一步行动计划。")))
     async def scenario(client):

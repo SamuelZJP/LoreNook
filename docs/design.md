@@ -15,8 +15,8 @@ The concepts, rules and reasons behind the code. For *how* something is implemen
 | Round | One user input plus one user-approved AI output. |
 | State | A JSON snapshot at the end of a round: time, place, character attributes, any variables. |
 | State script (状态脚本) | Optional character Python that runs on each generated state with the states before it, and can change or reject it. |
-| Round summary | ~150-character factual summary of one round. |
-| Episode | Title + ~200–300-character summary of a continuous range of rounds. |
+| Round summary | Factual memory of one round, as short as its information allows. |
+| Episode | Title + memory of a continuous range of rounds. |
 | Memory recall | A per-request judgment that expands relevant old memories in place before writing. |
 | Writing preset | JavaScript that builds the model request and parses/validates the response. |
 | World engine | The state steps of archiving: main timeline → every main role at once → arbiter. |
@@ -92,7 +92,7 @@ final patch → Schema + world + roles → process → Schema + world + roles �
 
 ### Round summary
 
-Input: current input, AI body, the updated state. Output: date—time—location header + ~150 characters of factual third-person narration.
+Input: current input, AI body, the updated state, recent round summaries. Output: the body only; the code puts `日期—时间—地点` from the round's `世界` above it.
 
 ### Episode decision (no model call)
 
@@ -103,16 +103,13 @@ Input: current input, AI body, the updated state. Output: date—time—location
 
 ### Episode summary
 
-Input: the range's round summaries, inputs, AI bodies and states; First Message for the first episode; the previous episode's last round as a bridge (not re-covered). Output: JSON with `title` (≤ 20 chars) and `summary`. Coverage advances only once the episode is saved; retries reuse the saved range.
+Input: the range's round summaries, inputs and AI bodies, the last round's state; First Message for the first episode; the previous episode's last round as a bridge (not re-covered). Output: JSON with `title` (≤ 20 chars) and `summary`. The code puts the first and last dates (one if equal) and each place in order above the summary. Coverage advances only once the episode is saved; retries reuse the saved range.
 
-### Output validation (both summaries)
+### Summary rules (both)
 
-A structurally valid but useless summary fails with 422 and goes through normal retry:
-
-- **Minimum length**: `min(floor, max(1, ceil(N / 5)))` where N = effective characters of the source dialogue (user input + AI body; plus First Message for episodes). `floor` is 75 for round summaries, 100 for episodes — half of the prompt's target length. "Effective" = `str.isalnum` characters; the leading date—location header doesn't count, but narrative on the same line does.
-- **Must start with two ASCII digits** after trimming (i.e. a date), so preambles, code fences and tags are rejected.
-
-These checks apply only to live archive generation, not to imports or manual edits.
+- No length target or minimum: a summary keeps every thread of the plot and drops whatever later writing doesn't need. An empty answer fails.
+- Narration's "我" and "你" mean the user; summaries name everyone and never use the first or second person.
+- Rules sit in the system prompt; the user prompt is the material, then the task.
 
 ## State
 

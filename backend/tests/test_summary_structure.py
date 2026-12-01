@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 
 import httpx
@@ -13,7 +14,7 @@ from backend.repository.queries import Repository
 from backend.shared.errors import EpisodeSummaryError
 from backend.tests.test_catalog_api import run_api
 from backend.tests.conftest import migration_config
-from backend.tests.test_episode_summary import pending_episode, text_response, TITLE, TEXT
+from backend.tests.test_episode_summary import pending_episode, text_response, SAVED, TITLE, TEXT
 from backend.tests.test_round_summary import summary_round, text_response as round_response
 
 
@@ -45,12 +46,17 @@ def test_episode_json_native_response_modes():
         assert text_request(api, "系统", "JSON任务", json_output=True).body[key] == expected
 
 
-def test_round_prompt_scene_header_pronouns_and_length(database, summary_round):
+def test_round_prompt_rules_in_system_material_then_task(database, summary_round):
     def handler(request):
-        prompt = json.loads(request.content)["contents"][0]["parts"][0]["text"]
-        for phrase in ("## 上下文", "## 当前状态", "## 待摘要内容", "## 任务", "## 摘要格式",
-                       "年月日—时分—地点", "约150字", '主角、"我"、用户角色的名称为身份', "不加以解读"):
-            assert phrase in prompt
+        body = json.loads(request.content)
+        system = body["systemInstruction"]["parts"][0]["text"]
+        prompt = body["contents"][0]["parts"][0]["text"]
+        for tag in ("<role>", "<principles>", "<perspective>", "<output_format>"):
+            assert tag in system
+        assert "“我”“你”都指身份" in system and "系统会自动添加" in system
+        assert re.search(r"[0-9]+ ?字", system) is None  # Length follows the information, not a count.
+        assert prompt.index("<state>") < prompt.index("<round>") < prompt.index("<instruction>")
+        assert "<身份>\n用户的输入\n</身份>" in prompt
         return httpx.Response(200, json=round_response())
     async def scenario(client):
         response = await client.post(f"/api/chats/{summary_round['chat_id']}/rounds/{summary_round['round_id']}/round-summary")
@@ -67,10 +73,9 @@ def test_first_message_episode_title_edit_and_memory(database, pending_episode):
         chat.recent_rounds, chat.min_summaries = 0, 0
     def handler(request):
         prompt = json.loads(request.content)["contents"][0]["parts"][0]["text"]
-        assert "[首条消息]\n开场事实身份" in prompt and "开场报告不提供" not in prompt
-        assert "## 已归档的最后一个对话回合" not in prompt
-        assert "约200~300字" in prompt and "不超过20字" in prompt
-        assert "起始时间(yyyy/mm/dd)-终止时间(yyyy/mm/dd)—地点" in prompt
+        system = json.loads(request.content)["systemInstruction"]["parts"][0]["text"]
+        assert "<opening>\n开场事实身份\n</opening>" in prompt and "开场报告不提供" not in prompt
+        assert "<previous_round>" not in prompt and "不超过 20 字" in system
         assert "完整用户输入5" in prompt and "完整用户输入6" not in prompt
         return httpx.Response(200, json=text_response())
     async def scenario(client):
@@ -78,7 +83,7 @@ def test_first_message_episode_title_edit_and_memory(database, pending_episode):
         response = await client.post(root + f"/rounds/{ids['round_id']}/episode-summary")
         assert response.status_code == 200, response.text
         episode = response.json()["episode"]
-        assert episode["title"] == TITLE and episode["summary"] == TEXT
+        assert episode["title"] == TITLE and episode["summary"] == SAVED
         memory = (await client.get(root + "/memory")).json()
         assert memory["items"][0]["title"] == TITLE
         path = root + "/episodes/" + episode["id"]
@@ -120,9 +125,9 @@ def test_bridge_is_reference_only_and_change_rejects_stale_generation(database, 
         repo.opening_scene(ids["character_id"]).first_message = "首条消息不应再次提供"
     def handler(request):
         prompt = json.loads(request.content)["contents"][0]["parts"][0]["text"]
-        assert "跨事件边界的桥接上下文" in prompt and "[回合5AI] 完整 AI 正文5" in prompt
+        assert "<previous_round>" in prompt and prompt.index("完整 AI 正文5") < prompt.index("<rounds>")
         assert "首条消息不应再次提供" not in prompt and "旧情节" not in prompt
-        assert "[回合4AI]" not in prompt and "正文11" not in prompt
+        assert "完整 AI 正文4" not in prompt and "正文11" not in prompt
         with database.transaction() as session:
             Repository(session).get(Round, ids["ids"][4]).user_input = "桥接输入已改变"
         return httpx.Response(200, json=text_response())
