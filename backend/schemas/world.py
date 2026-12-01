@@ -54,6 +54,8 @@ class WorldContext(Contract):
     user_definitions: list[DefinitionRead]
     reference: str
     update_rules: str
+    # The latest round summaries before this round, oldest first.
+    summaries: list[str] = Field(default_factory=list)
     names: EngineNames
     connection: ModelConnection
 

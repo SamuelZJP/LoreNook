@@ -165,11 +165,13 @@ def engine_handler(prompts, *, fail_role=None, new_day=False):
         prompt = body["contents"][0]["parts"][0]["text"]
         if "主时空" in system:
             prompts.setdefault("world", []).append(prompt)
+            prompts.setdefault("world_system", []).append(system)
             patch = [{"op": "replace", "path": "/世界/时间", "value": "09:00"},
                      {"op": "replace", "path": "/乙/服装", "value": "越界"}]
             if new_day:
                 patch.append({"op": "replace", "path": "/世界/日期", "value": "2026-10-20"})
-            return text_response(f"<JSONPatch>{json.dumps(patch, ensure_ascii=False)}</JSONPatch>")
+            return text_response(f"<Analysis>过了一小时。</Analysis>\n"
+                                 f"<JSONPatch>{json.dumps(patch, ensure_ascii=False)}</JSONPatch>")
         if "一个角色" in system:
             name = re.search(r'<role_identity name="(.+?)">', prompt)[1]
             prompts.setdefault(name, []).append(prompt)
@@ -219,6 +221,11 @@ def test_round_runs_world_then_isolated_roles_then_arbiter(database, world_chat)
     assert "甲在教室里和用户说话" in first and "甲在教室里和用户说话" not in second
     assert "<Actions>" not in first and "<Actions>" in second and "<Events>" in second
     assert "乙写作业" in prompts["arbiter"][0]
+    # The main timeline: rules in the system prompt with the user's name, material then the task.
+    world, system = prompts["world"][0], prompts["world_system"][0]
+    assert "{{" not in system and "<principles>" in system and "<principles>" not in world
+    assert "<recent_memories>\n（无）" in world and "<roles>甲、乙</roles>" in world
+    assert world.index("<state>") < world.index("<round>") < world.index("<instruction>")
     with database.read() as session:
         assert Repository(session).archive_parts(progress.round.id) == {}
 
@@ -256,6 +263,7 @@ def test_role_remembers_only_rounds_it_witnessed(database, world_chat):
     confirm(database, chat_id, engine_handler(prompts), previous)
     assert "第1轮正文" in prompts["甲"][0] and "第2轮正文" in prompts["甲"][0]
     assert "第1轮正文" not in prompts["乙"][0] and "第2轮正文" not in prompts["乙"][0]
+    assert "<recent_memories>\n摘要1\n摘要2\n</recent_memories>" in prompts["world"][0]
 
 
 def test_card_without_roles_saves_after_the_main_timeline(database, chat):
@@ -268,7 +276,7 @@ def test_card_without_roles_saves_after_the_main_timeline(database, chat):
             repo.add(ChatModelBinding(chat_id=chat_id, purpose=purpose, model_config_id=model.id))
     prompts = {}
     assert confirm(database, chat_id, engine_handler(prompts)).round.archive_step == "complete"
-    assert set(prompts) == {"world", "summary"}
+    assert set(prompts) == {"world", "world_system", "summary"}
 
 
 def test_roster_and_entry_roles_are_checked(database):

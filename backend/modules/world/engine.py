@@ -77,10 +77,12 @@ def update_world(context: WorldContext, client: ModelClient) -> tuple[dict, int]
     prompt = render(
         WORLD_PROMPT, world_entries=entries(context.world_definitions, context.state, context.names),
         user_entries=entries(context.user_definitions, context.state, context.names),
-        reference=context.reference or NOTHING, state=_yaml(view), scene=scene(context.round),
-        update_rules=context.update_rules or NOTHING, roles="、".join(context.roles) or NOTHING,
+        reference=context.reference or NOTHING, update_rules=context.update_rules or NOTHING,
+        recent_memories="\n".join(context.summaries) or NOTHING, state=_yaml(view),
+        roles="、".join(context.roles) or NOTHING, round=scene(context.round),
     )
-    operations = _answer(client, context.connection, WORLD_SYSTEM, prompt, _patch)
+    system = render(WORLD_SYSTEM, user=context.names.user_name)
+    operations = _answer(client, context.connection, system, prompt, _patch)
     kept, outside = within(operations, world_scope(context.roles))
     state, skipped = apply_operations(context.state, kept)
     return _contract(state, context.roles), outside + skipped

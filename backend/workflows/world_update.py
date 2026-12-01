@@ -36,6 +36,7 @@ from backend.workflows.archive_step import run_archive_step
 WORLD = "world"
 FAILURES = (StateSchemaError, StateScriptError, StateUpdateError, DefinitionTemplateError)
 CHANGED = "状态更新期间输入已变化，请重新执行当前步骤"
+RECENT_SUMMARIES = 3
 
 
 class _Round:
@@ -81,7 +82,9 @@ def _world_context(repository: Repository, chat_id: str, round_id: str) -> World
         state=current.previous, roles=current.roles, world_definitions=current.world_definitions(),
         user_definitions=DefinitionStorage(repository).read(user_identity_id=current.identity.id),
         reference=substitute_names(current.character.state_reference, **names),
-        update_rules=substitute_names(current.character.state_update_rules, **names), names=current.names,
+        update_rules=substitute_names(current.character.state_update_rules, **names),
+        summaries=[r.summary for r in repository.summaries_before(chat_id, current.record.round_no, RECENT_SUMMARIES)],
+        names=current.names,
         connection=current.models.for_purpose(WORLD),
     ), checks=current.checks())
 

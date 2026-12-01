@@ -135,7 +135,7 @@ def handler(request: httpx.Request) -> httpx.Response:
             day_offset += 1
             date = (datetime.date(2026, 10, 19) + datetime.timedelta(days=day_offset)).isoformat()
             patch = json.dumps([{"op": "replace", "path": "/世界/日期", "value": date}], ensure_ascii=False)
-        text = f"<JSONPatch>{patch}</JSONPatch>"
+        text = f"<Analysis>模拟结算。</Analysis>\n<JSONPatch>{patch}</JSONPatch>"
     elif step == "role_update":
         name = re.search(r'<role_identity name="(.+?)">', rest)
         text = "<JSONPatch>[]</JSONPatch>"

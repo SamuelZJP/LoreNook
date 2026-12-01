@@ -56,9 +56,9 @@ Archive modules are built-in Python, not presets. They read only the `<content>`
 
 ### World engine
 
-The writing model only performs the main timeline. The state is the world, and the engine moves it on. Each step keeps its result (`archive_parts`) until the round's state is saved, so a retry repeats only what failed. Every answer must finish normally and have each required tag exactly once and closed; there is no "unchanged" failure. Operations outside a model's scope are skipped. The current prompts in `modules/world/prompts.py` are temporary.
+The writing model only performs the main timeline. The state is the world, and the engine moves it on. Each step keeps its result (`archive_parts`) until the round's state is saved, so a retry repeats only what failed. Every answer must finish normally and have each required tag exactly once and closed; there is no "unchanged" failure. Operations outside a model's scope are skipped. The main-timeline prompt is settled; the role and arbiter prompts in `modules/world/prompts.py` are temporary.
 
-**Main timeline** (`world`): sees the world entries, the user's entries, every non-role variable and each role's `在场`, and the round. It writes everything outside the roles, the user's field included, and each role's `在场`. `在场` is broad: any interaction with the main timeline, a phone call included.
+**Main timeline** (`world`): sees the world entries, the user's entries, the reference and update rules, the latest 3 round summaries, every non-role variable and each role's `在场`, and the round. It writes everything outside the roles, the user's field included, and each role's `在场`. It writes a short `<Analysis>` before its patch; the engine ignores it. `在场` means the role interacted with the main timeline at some point in this round, a phone call or message included, so a role that came and went within one round still sees it.
 
 **Roles** (`role`, all at once): each role model is that role. It sees the world entries and its own entries (rendered against the state), its own field, its own memory, and the time span from the state before the round to the main timeline's new time. It sees the round only if it was in the main timeline before or after it. It may write inside its own field except the system fields:
 
