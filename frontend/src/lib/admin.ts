@@ -229,7 +229,7 @@ export function rowDetails(table: string, row: Row, lookup: Lookup): Detail[] {
     case 'chats': return [d('近期回合', row.recent_rounds), d('最少摘要', row.min_summaries), d('写作预设', nameOf(lookupRow(lookup, 'writing_presets', row.writing_preset_id)) || null)]
     case 'characters':
     case 'user_identities': return [d('描述', firstLine(row.description) || null)]
-    case 'definitions': return [d('状态', [row.enabled ? '启用' : '停用', row.has_template ? '模板' : ''].filter(Boolean).join(' · ')), d('内容', firstLine(row.content) || null)]
+    case 'definitions': return [d('状态', [row.enabled ? '启用' : '停用', row.has_template ? '模板' : '', row.is_variable ? '变量' : ''].filter(Boolean).join(' · ')), d('内容', firstLine(row.content) || null)]
     case 'character_scenes': return [d('开场', firstLine(row.first_message) || null), d('初始变量', row.initial_state)]
     case 'writing_presets': return [d('长度', `${String(row.source ?? '').length} 字符`)]
     case 'model_configs': return [d('接口', `${row.api_type} · ${row.model}`), d('密钥', row.has_api_key ? '已设置' : '未设置')]

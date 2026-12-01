@@ -16,8 +16,8 @@ const qc = useQueryClient()
 const key = computed(() => ['definitions', props.base])
 const list = useQuery({ queryKey: key, queryFn: () => api.definitions(props.base) })
 
-interface Draft { content: string; enabled: boolean; has_template: boolean; role: string | null }
-const draftOf = (d: Definition): Draft => ({ content: d.content, enabled: d.enabled, has_template: d.has_template, role: d.role ?? null })
+interface Draft { content: string; enabled: boolean; has_template: boolean; is_variable: boolean; role: string | null }
+const draftOf = (d: Definition): Draft => ({ content: d.content, enabled: d.enabled, has_template: d.has_template, is_variable: d.is_variable, role: d.role ?? null })
 const drafts = reactive<Record<string, Draft>>({})
 const errors = reactive<Record<string, unknown>>({})
 const busy = ref(false)
@@ -33,7 +33,7 @@ watch(() => list.data.value, (defs) => {
 
 function dirty(d: Definition) {
   const x = drafts[d.id]
-  return !!x && (x.content !== d.content || x.enabled !== d.enabled || x.has_template !== d.has_template || x.role !== (d.role ?? null))
+  return !!x && (x.content !== d.content || x.enabled !== d.enabled || x.has_template !== d.has_template || x.is_variable !== d.is_variable || x.role !== (d.role ?? null))
 }
 const anyDirty = computed(() => (list.data.value ?? []).some(dirty))
 
@@ -69,6 +69,7 @@ async function save(d: Definition) {
     if (x.content !== d.content) body.content = x.content
     if (x.enabled !== d.enabled) body.enabled = x.enabled
     if (x.has_template !== d.has_template) body.has_template = x.has_template
+    if (x.is_variable !== d.is_variable) body.is_variable = x.is_variable
     if (x.role !== (d.role ?? null)) body.role = x.role
     const updated = await api.patchDefinition(props.base, d.id, body)
     drafts[d.id] = draftOf(updated)
@@ -88,7 +89,7 @@ async function add() {
   listError.value = null
   try {
     const order = (list.data.value?.length ?? 0)
-    const created = await api.createDefinition(props.base, { content: '', enabled: true, has_template: false, order })
+    const created = await api.createDefinition(props.base, { content: '', enabled: true, has_template: false, is_variable: false, order })
     drafts[created.id] = draftOf(created)
     setOpen([created.id])
     await refresh()
@@ -136,7 +137,7 @@ async function preview() {
   try {
     const result = await api.resolveDefinitions(props.chatId)
     const map: Record<string, string> = {}
-    for (const d of [...(result.character_definitions ?? []), ...(result.user_definitions ?? [])]) map[d.id] = d.content
+    for (const d of [...(result.character_definitions ?? []), ...(result.user_definitions ?? []), ...(result.variable_definitions ?? [])]) map[d.id] = d.content
     resolved.value = map
     setOpen((list.data.value ?? []).filter((d) => drafts[d.id]?.has_template && map[d.id] !== undefined).map((d) => d.id))
   } catch (e) {
@@ -153,7 +154,7 @@ async function preview() {
   <div class="stack">
     <div class="row wrap">
       <h3>{{ title ?? '定义' }}</h3>
-      <InfoTip>按顺序交给 AI。勾选“模板”的条目会按当前剧情状态展开，例如 <code v-pre>{{ state["世界"]["时间"] }}</code>。</InfoTip>
+      <InfoTip>按顺序交给 AI。勾选“模板”的条目会按当前剧情状态展开，例如 <code v-pre>{{ state["世界"]["时间"] }}</code>。勾选“变量”的条目按顺序代替预设里的状态 YAML（state_yaml），没有时仍用完整状态。</InfoTip>
       <span class="grow" />
       <button v-if="chatId" class="btn small" type="button" @click="preview"><Eye /> 渲染预览</button>
       <button v-if="anyDirty" class="btn small primary" type="button" @click="saveAll"><Save /> 全部保存</button>
@@ -181,6 +182,7 @@ async function preview() {
             <span class="preview">{{ previewOf(d) }}</span>
             <span v-if="drafts[d.id].role" class="badge">{{ drafts[d.id].role }}</span>
             <span v-if="drafts[d.id].has_template" class="badge accent">模板</span>
+            <span v-if="drafts[d.id].is_variable" class="badge accent">变量</span>
             <span v-if="!drafts[d.id].enabled" class="badge">未启用</span>
             <span v-if="dirty(d)" class="badge warn">未保存</span>
           </button>
@@ -192,6 +194,7 @@ async function preview() {
           <div class="row wrap opts">
             <label class="check"><input v-model="drafts[d.id].enabled" type="checkbox" /> 启用</label>
             <label class="check"><input v-model="drafts[d.id].has_template" type="checkbox" /> 模板</label>
+            <label class="check"><input v-model="drafts[d.id].is_variable" type="checkbox" /> 变量</label>
             <label v-if="roles?.length || drafts[d.id].role" class="check">归属
               <select v-model="drafts[d.id].role" class="select role">
                 <option :value="null">世界</option>

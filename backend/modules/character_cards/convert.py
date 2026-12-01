@@ -14,7 +14,8 @@ def card_from_character(character: CharacterRead, media: MediaWriter) -> CardCha
     return CardCharacter(
         name=character.name, avatar=media.url(character.avatar), portrait=media.url(character.portrait),
         description=character.description,
-        definitions=[CardDefinition(enabled=d.enabled, has_template=d.has_template, content=d.content, role=d.role)
+        definitions=[CardDefinition(enabled=d.enabled, has_template=d.has_template,
+                                    is_variable=d.is_variable, content=d.content, role=d.role)
                      for d in sorted(character.definitions, key=lambda d: d.order)],
         scenes=[CardScene(name=s.name, description=s.description, first_message=s.first_message,
                           initial_state=s.initial_state) for s in sorted(character.scenes, key=lambda s: s.order)],

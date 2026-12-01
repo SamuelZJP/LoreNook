@@ -17,6 +17,7 @@ VERSION = 2
 class CardDefinition(Contract):
     enabled: bool = True
     has_template: bool = False
+    is_variable: bool = False
     content: str
     # The role it belongs to, by name; None for the whole world.
     role: str | None = None

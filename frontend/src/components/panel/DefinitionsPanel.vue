@@ -15,6 +15,7 @@ const resolved = useQuery({
 const groups = computed(() => [
   { id: 'character', label: '角色定义', items: resolved.data.value?.character_definitions ?? [] },
   { id: 'user', label: '用户定义', items: resolved.data.value?.user_definitions ?? [] },
+  { id: 'variable', label: '变量（代替状态 YAML）', items: resolved.data.value?.variable_definitions ?? [] },
 ])
 const allKeys = computed(() => groups.value.flatMap((g) => g.items.map((d) => g.id + d.id)))
 
@@ -66,6 +67,7 @@ const firstLine = (content: string) => content.trim().split('\n', 1)[0] || '（�
 .items li { border-radius: var(--radius-s); background: var(--bg-sunken); border-left: 3px solid var(--border-strong); }
 .items li.character { border-left-color: var(--accent); }
 .items li.user { border-left-color: var(--ok); }
+.items li.variable { border-left-color: var(--warn); }
 .head {
   display: flex; align-items: center; gap: var(--space-1-5); width: 100%; height: 34px; padding: 0 var(--space-2);
   border: 0; background: none; color: inherit; font: inherit; font-size: var(--text-xs); text-align: left; cursor: pointer;

@@ -81,6 +81,7 @@ class DefinitionRow(IdentifiedRow):
     order: NonnegativeInt = 0
     enabled: bool = True
     has_template: bool = False
+    is_variable: bool = False
     content: str
     role: str | None = None
 

@@ -204,7 +204,8 @@ It is a separate feature: `backend/recall/` and `frontend/src/features/recall/`.
 
 ## Definitions
 
-- Ordered entries with `enabled`, `has_template`, `content`. Exactly one of `character_id` / `user_identity_id` is set.
+- Ordered entries with `enabled`, `has_template`, `is_variable`, `content`. Exactly one of `character_id` / `user_identity_id` is set.
+- A variable entry (`is_variable`) takes over the state YAML: in writing materials the enabled variable entries, rendered, the character's then the identity's, each by order, joined by `\n`, become `state_yaml`; with none it is the whole state as YAML. They are left out of `character_definitions` / `user_definitions` and of the world engine's entries.
 - Templates use Jinja2 (`ImmutableSandboxedEnvironment` + `StrictUndefined`). Any failing template fails the send before the model is called.
 - Rendered text is used for that request only; the stored definition is never overwritten.
 - `{{user}}` / `{{char}}` (case-insensitive, inner spaces allowed) become the chat's identity and character names before any preset or archive prompt sees them. Applies to all definitions (plain text by literal replacement, templates as variables `user` / `char`), First Message, state reference info and update rules. Character text must use these instead of a hard-coded user name, since one character can be paired with any identity.
@@ -218,7 +219,7 @@ function build(materials) { return {api_type: 'google_generate_content', body: {
 function parse(response)  { return 'full AI output text'; }  // throw Error to fail
 ```
 
-`materials`: `character_name`, `user_identity_name`, `character_definitions`, `user_definitions`, `first_message`, `memory`, `recent_rounds`, `user_input`, `state`, `state_yaml`.
+`materials`: `character_name`, `user_identity_name`, `character_definitions`, `user_definitions`, `variable_definitions`, `first_message`, `memory`, `recent_rounds`, `user_input`, `state`, `state_yaml`.
 
 - `memory` is finished text with no tags, empty when there is nothing older than the recent rounds. An episode with a title shows `【标题】` on the line after its date and location. It may contain expanded rounds. The preset defines the `<memory>` tags and placement; it never assembles memory itself.
 - `recent_rounds` is a list of `{id, round_no, user_input, ai_output}`, so the preset can build whatever structure it wants from them.

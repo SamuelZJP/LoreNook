@@ -14,9 +14,9 @@ from backend.workflows.resolve_definitions import resolve_chat_definitions
 NAMES = {"user_name": "小明", "character_name": "江清月"}
 
 
-def definition(content, *, identifier="definition", order=0, enabled=True, template=True):
-    return DefinitionRead(id=identifier, character_id="character", user_identity_id=None,
-                          content=content, order=order, enabled=enabled, has_template=template)
+def definition(content, *, identifier="definition", order=0, enabled=True, template=True, variable=False):
+    return DefinitionRead(id=identifier, character_id="character", user_identity_id=None, content=content,
+                          order=order, enabled=enabled, has_template=template, is_variable=variable)
 
 
 def test_render_nested_json_conditions_loops_and_preserve_text():
@@ -31,6 +31,18 @@ def test_render_nested_json_conditions_loops_and_preserve_text():
     assert resolved.character_definitions[0].content == "2026-10-19\n年长\n甲乙\n"
     assert resolved.user_definitions[0].content == "<content>{{ untouched }}</content>\r\n"
     assert character[0].content == original_source and state == original_state
+
+
+def test_variable_entries_leave_the_ordinary_lists_in_order():
+    character = [definition("设定", identifier="c1"),
+                 definition("时间{{ state['时间'] }}", identifier="c3", order=2, variable=True),
+                 definition("{{char}}", identifier="c2", order=1, template=False, variable=True),
+                 definition("{{ missing }}", identifier="off", enabled=False, variable=True)]
+    user = [definition("{{user}}", identifier="u1", variable=True), definition("身份", identifier="u2", order=1)]
+    resolved = DefinitionRenderer().resolve(character, user, {"时间": "早上"}, **NAMES)
+    assert [item.id for item in resolved.character_definitions] == ["c1"]
+    assert [item.id for item in resolved.user_definitions] == ["u2"]
+    assert [item.content for item in resolved.variable_definitions] == ["江清月", "时间早上", "小明"]
 
 
 def test_user_and_char_placeholders_in_plain_text_and_templates():

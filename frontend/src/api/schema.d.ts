@@ -2135,6 +2135,8 @@ export interface components {
             character_definitions?: components["schemas"]["ResolvedDefinition"][];
             /** User Definitions */
             user_definitions?: components["schemas"]["ResolvedDefinition"][];
+            /** Variable Definitions */
+            variable_definitions?: components["schemas"]["ResolvedDefinition"][];
             /** Chat Id */
             chat_id: string;
             /** State Snapshot Id */
@@ -2243,6 +2245,11 @@ export interface components {
              * @default false
              */
             has_template: boolean;
+            /**
+             * Is Variable
+             * @default false
+             */
+            is_variable: boolean;
             /** Content */
             content: string;
             /** Role */
@@ -2256,6 +2263,8 @@ export interface components {
             enabled?: boolean | null;
             /** Has Template */
             has_template?: boolean | null;
+            /** Is Variable */
+            is_variable?: boolean | null;
             /** Content */
             content?: string | null;
             /** Role */
@@ -2278,6 +2287,11 @@ export interface components {
              * @default false
              */
             has_template: boolean;
+            /**
+             * Is Variable
+             * @default false
+             */
+            is_variable: boolean;
             /** Content */
             content: string;
             /** Role */
@@ -3171,6 +3185,8 @@ export interface components {
             character_definitions?: components["schemas"]["ResolvedDefinition"][];
             /** User Definitions */
             user_definitions?: components["schemas"]["ResolvedDefinition"][];
+            /** Variable Definitions */
+            variable_definitions?: components["schemas"]["ResolvedDefinition"][];
             /** User Input */
             user_input: string;
             /** State */

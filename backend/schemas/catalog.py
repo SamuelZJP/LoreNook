@@ -42,6 +42,8 @@ class DefinitionInput(Contract):
     order: NonnegativeInt = 0
     enabled: bool = True
     has_template: bool = False
+    # Replaces the state YAML in writing materials; see DefinitionRenderer.resolve.
+    is_variable: bool = False
     content: str
     # On a world card: the role this entry belongs to, or None for the whole world. Always None on an identity.
     role: str | None = None

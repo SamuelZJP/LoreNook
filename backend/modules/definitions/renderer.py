@@ -73,11 +73,14 @@ class DefinitionRenderer:
         # Every template sees the same detached snapshot; the sandbox blocks mutation.
         state_copy = deepcopy(state)
 
-        def group(definitions):
+        def group(definitions, variable: bool):
             return [ResolvedDefinition(id=item.id, order=item.order, role=item.role,
                                        content=self._render(item, state_copy, user_name, character_name))
-                    for item in sorted(definitions, key=lambda item: (item.order, item.id)) if item.enabled]
+                    for item in sorted(definitions, key=lambda item: (item.order, item.id))
+                    if item.enabled and item.is_variable == variable]
 
+        # Variable entries leave the ordinary lists: the character's first, then the identity's.
         return ResolvedDefinitions(
-            character_definitions=group(character_definitions), user_definitions=group(user_definitions),
+            character_definitions=group(character_definitions, False), user_definitions=group(user_definitions, False),
+            variable_definitions=group(character_definitions, True) + group(user_definitions, True),
         )

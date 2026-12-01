@@ -7,6 +7,7 @@ class DefinitionPatch(PatchContract):
     order: NonnegativeInt | None = None
     enabled: bool | None = None
     has_template: bool | None = None
+    is_variable: bool | None = None
     content: str | None = None
     role: str | None = None
     nullable_fields = frozenset({"role"})
@@ -32,6 +33,8 @@ class ResolvedDefinition(Contract):
 class ResolvedDefinitions(Contract):
     character_definitions: list[ResolvedDefinition] = Field(default_factory=list)
     user_definitions: list[ResolvedDefinition] = Field(default_factory=list)
+    # Rendered in place of the state YAML, in this order.
+    variable_definitions: list[ResolvedDefinition] = Field(default_factory=list)
 
 
 class ChatResolvedDefinitions(ResolvedDefinitions):

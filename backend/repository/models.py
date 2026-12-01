@@ -162,6 +162,10 @@ class Definition(Identified, Base):
     has_template: Mapped[bool] = mapped_column(
         Boolean(create_constraint=True, name="template_bool"), default=False, server_default="0"
     )
+    # Rendered in place of the state YAML a writing preset receives.
+    is_variable: Mapped[bool] = mapped_column(
+        Boolean(create_constraint=True, name="variable_bool"), default=False, server_default="0"
+    )
     content: Mapped[str] = mapped_column(Text)
     # A world card's entry belongs to one of its roles by name, or to the whole world when empty.
     role: Mapped[str | None] = mapped_column(Text)

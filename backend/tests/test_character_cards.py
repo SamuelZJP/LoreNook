@@ -55,7 +55,7 @@ async def full_character(client):
     character = (await client.post("/api/characters", json={
         "name": "江清月/测试", "avatar": avatar, "portrait": portrait, "description": "描述",
         "definitions": [{"order": 1, "content": "第二条", "enabled": False},
-                        {"order": 0, "content": "{{ char }}", "has_template": True}],
+                        {"order": 0, "content": "{{ char }}", "has_template": True, "is_variable": True}],
         "scenes": [{"name": "教室", "first_message": "开场一", "initial_state": {"世界": {**WORLD, "地点": "教室"}}},
                    {"order": 1, "name": "校门", "description": "放学后", "first_message": "开场二"}],
         "state_schema": STATE_SCHEMA, "state_reference": "参考", "state_update_rules": "规则",

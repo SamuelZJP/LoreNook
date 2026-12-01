@@ -48,6 +48,16 @@ def response(text, name="game_content", finish="STOP"):
     ]}}]}
 
 
+def test_variable_entries_replace_state_yaml():
+    value = materials()
+    assert yaml.safe_load(value.state_yaml) == value.state
+    value = WritingMaterials.model_validate(material_payload(value) | {"variable_definitions": [
+        {"id": "v1", "order": 0, "content": "第一段"}, {"id": "v2", "order": 1, "content": "第二段"}]})
+    assert value.state_yaml == "第一段\n第二段"
+    contents = PresetRuntime().build(EXAMPLE, value).body["contents"]
+    assert contents[-2]["parts"][0]["text"] == "<预设固定内容>\n第一段\n第二段\n<预设固定内容>"
+
+
 def material_payload(value):
     return value.model_dump(exclude={"state_yaml"})
 

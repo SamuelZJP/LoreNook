@@ -32,12 +32,16 @@ class WritingMaterials(MemoryMaterials):
     user_identity_name: str
     character_definitions: list[ResolvedDefinition] = Field(default_factory=list)
     user_definitions: list[ResolvedDefinition] = Field(default_factory=list)
+    variable_definitions: list[ResolvedDefinition] = Field(default_factory=list)
     user_input: str
     state: dict[str, JsonValue]
 
     @computed_field
     @property
     def state_yaml(self) -> str:
+        """The variable entries when there are any, the whole state otherwise."""
+        if self.variable_definitions:
+            return "\n".join(item.content for item in self.variable_definitions)
         return yaml.safe_dump(self.state, allow_unicode=True, sort_keys=False)
 
 
