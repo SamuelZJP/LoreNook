@@ -589,7 +589,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read Memory */
+        /**
+         * Read Memory
+         * @description The world's memory, or with `role` that main role's own.
+         */
         get: operations["read_memory_api_chats__chat_id__memory_get"];
         put?: never;
         post?: never;
@@ -1670,6 +1673,23 @@ export interface components {
             /** Role */
             role: string;
         };
+        /**
+         * ActionMemory
+         * @description What a role did in a round it was absent from: in its memory, in that round's place.
+         */
+        ActionMemory: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "action";
+            /** Id */
+            id: string;
+            /** Round No */
+            round_no: number;
+            /** Summary */
+            summary: string;
+        };
         /** AdminBatch */
         AdminBatch: {
             /** Expected Revision */
@@ -1797,7 +1817,7 @@ export interface components {
              * Expected Step
              * @enum {string}
              */
-            expected_step: "world_update" | "role_update" | "arbitration" | "round_summary" | "episode_decision" | "episode_summary";
+            expected_step: "world_update" | "role_update" | "arbitration" | "round_summary" | "episode_decision" | "episode_summary" | "role_episode";
         };
         /** BuiltRequest */
         BuiltRequest: {
@@ -1900,11 +1920,10 @@ export interface components {
             state_script_history: number;
             /** Roles */
             roles?: string[];
-            /**
-             * Role Memory Limit
-             * @default 5
-             */
-            role_memory_limit: number;
+            /** Role Rules */
+            role_rules?: {
+                [key: string]: components["schemas"]["RoleRules"];
+            };
         };
         /** CharacterPatch */
         CharacterPatch: {
@@ -1932,8 +1951,10 @@ export interface components {
             state_script_history?: number | null;
             /** Roles */
             roles?: string[] | null;
-            /** Role Memory Limit */
-            role_memory_limit?: number | null;
+            /** Role Rules */
+            role_rules?: {
+                [key: string]: components["schemas"]["RoleRules"];
+            } | null;
         };
         /** CharacterRead */
         CharacterRead: {
@@ -1979,11 +2000,10 @@ export interface components {
             state_script_history: number;
             /** Roles */
             roles?: string[];
-            /**
-             * Role Memory Limit
-             * @default 5
-             */
-            role_memory_limit: number;
+            /** Role Rules */
+            role_rules?: {
+                [key: string]: components["schemas"]["RoleRules"];
+            };
             /** Id */
             id: string;
             /** Chat Id */
@@ -2090,7 +2110,7 @@ export interface components {
             /** Total Rounds */
             total_rounds: number;
             /** Items */
-            items: (components["schemas"]["EpisodeMemory"] | components["schemas"]["RoundSummaryMemory"] | components["schemas"]["FullRoundMemory"])[];
+            items: (components["schemas"]["EpisodeMemory"] | components["schemas"]["RoundSummaryMemory"] | components["schemas"]["FullRoundMemory"] | components["schemas"]["ActionMemory"])[];
             /** Chat Id */
             chat_id: string;
         };
@@ -2374,9 +2394,9 @@ export interface components {
             /**
              * Archive Step
              * @default complete
-             * @constant
+             * @enum {string}
              */
-            archive_step: "complete";
+            archive_step: "role_episode" | "complete";
             episode: components["schemas"]["EpisodeRead"];
         };
         /** FocusOption */
@@ -2893,6 +2913,22 @@ export interface components {
             /** Role */
             role?: string | null;
         };
+        /**
+         * RoleRules
+         * @description One role's own state reference and update rules, read by that role's model only.
+         */
+        RoleRules: {
+            /**
+             * Reference
+             * @default
+             */
+            reference: string;
+            /**
+             * Update Rules
+             * @default
+             */
+            update_rules: string;
+        };
         /** RoundRead */
         RoundRead: {
             /** Id */
@@ -2911,7 +2947,7 @@ export interface components {
              * Archive Step
              * @enum {string}
              */
-            archive_step: "world_update" | "role_update" | "arbitration" | "round_summary" | "episode_decision" | "episode_summary" | "complete";
+            archive_step: "world_update" | "role_update" | "arbitration" | "round_summary" | "episode_decision" | "episode_summary" | "role_episode" | "complete";
             /** Archive Error */
             archive_error: string | null;
             /** Episode Required */
@@ -4956,7 +4992,9 @@ export interface operations {
     };
     read_memory_api_chats__chat_id__memory_get: {
         parameters: {
-            query?: never;
+            query?: {
+                role?: string | null;
+            };
             header?: never;
             path: {
                 chat_id: string;

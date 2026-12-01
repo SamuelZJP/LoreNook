@@ -52,8 +52,16 @@ class FullRoundMemory(RecentRound):
     kind: Literal["round"] = "round"
 
 
+class ActionMemory(Contract):
+    """What a role did in a round it was absent from: in its memory, in that round's place."""
+    kind: Literal["action"] = "action"
+    id: str
+    round_no: PositiveInt
+    summary: str
+
+
 MemoryItem = Annotated[
-    EpisodeMemory | RoundSummaryMemory | FullRoundMemory, Field(discriminator="kind")
+    EpisodeMemory | RoundSummaryMemory | FullRoundMemory | ActionMemory, Field(discriminator="kind")
 ]
 
 

@@ -18,8 +18,9 @@ const steps = computed(() => {
   const current = STEP_ORDER.indexOf(r.archive_step)
   const includeEpisode = r.episode_required !== false || r.archive_step === 'episode_summary'
   const includeRoles = props.hasRoles || ROLE_STEPS.includes(r.archive_step)
+  // Whether roles need their own episode is known only once the episode is written.
   return STEP_ORDER.filter((s) => s !== 'complete' && (s !== 'episode_summary' || includeEpisode)
-    && (!ROLE_STEPS.includes(s) || includeRoles)).map((s) => {
+    && (!ROLE_STEPS.includes(s) || includeRoles) && (s !== 'role_episode' || r.archive_step === 'role_episode')).map((s) => {
     const i = STEP_ORDER.indexOf(s)
     let status: 'done' | 'current' | 'todo' = i < current ? 'done' : i === current ? 'current' : 'todo'
     if (r.archive_step === 'complete') status = 'done'

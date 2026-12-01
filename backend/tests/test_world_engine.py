@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from backend.llm.client import ModelClient
-from backend.modules.memory.role import RoleSources, absent_roles, render_role
+from backend.modules.memory.role import RoleSources, absent_roles, render_role, role_items
 from backend.modules.memory.sources import MemorySources
 from backend.modules.world.apply import apply_role
 from backend.modules.world.contract import with_roles
@@ -17,7 +17,7 @@ from backend.repository.archive import ArchiveRepository
 from backend.repository.models import Character, ChatModelBinding, Definition, ModelConfig, RoleAction, RoleEpisode
 from backend.repository.queries import Repository
 from backend.schemas.archive import ArchiveConfirm
-from backend.schemas.memory import ArchivedRound, EpisodeMemory, MemoryLayout, MemorySegment
+from backend.schemas.memory import ActionMemory, ArchivedRound, EpisodeMemory, MemoryLayout, MemorySegment
 from backend.shared.errors import ArchiveExecutionError
 from backend.shared.summary_header import dates_header, span_header
 from backend.tests.state_fixtures import WORLD
@@ -94,22 +94,30 @@ def sources(presence):
     return MemorySources.build(rounds, episodes)
 
 
+def actions(*numbers):
+    return {n: ActionMemory(id=f"r{n}", round_no=n, summary=f"行动{n}") for n in numbers}
+
+
+def memory_text(world, own):
+    return render_role(role_items(LAYOUT, world, own), world, "我")
+
+
 LAYOUT = MemoryLayout(memory=[MemorySegment(kind="episode", numbers=[1, 2]), MemorySegment(kind="summary", numbers=[5])],
                       recent_rounds=[6])
 
 
 def test_role_memory_substitutes_each_item():
     world = sources([True, True, True, False, False, True])
-    own = RoleSources(name="甲", actions={4: "行动4", 5: "行动5"},
+    own = RoleSources(name="甲", actions=actions(4, 5),
                       episodes={2: world.episodes[2].model_copy(update={"summary": "甲的情节二"})})
-    text = render_role(LAYOUT, world, own, "我")
+    text = memory_text(world, own)
     # Present throughout: the world's episode. Absent somewhere: its own. Absent rounds: its actions.
     assert text == "情节一\n甲的情节二\n行动5\n\n2026-10-24—08:00\n\n<我>\n输入6\n</我>\n\n<plot>\n正文6\n</plot>"
 
 
 def test_role_memory_before_role_episodes_falls_back_to_units():
     world = sources([True, True, True, False, False, False])
-    text = render_role(LAYOUT, world, RoleSources(name="甲", actions={4: "行动4", 6: "行动6"}, episodes={}), "我")
+    text = memory_text(world, RoleSources(name="甲", actions=actions(4, 6), episodes={}))
     # Episode 2 has no role episode: round 3 as summary, round 4 as action. Round 5 has no action: left out.
     assert text == "情节一\n摘要3\n行动4\n行动6"
 
@@ -286,6 +294,14 @@ def test_episode_gives_each_role_absent_from_it_its_own(database, world_chat):
     with database.read() as session:
         rows = [(row.role, row.episode_id, row.title, row.summary) for row in session.query(RoleEpisode)]
     assert rows == [("乙", progress.episode.id, "乙的日子", "2026-10-19\n乙独自过了几天。")]
+
+    async def scenario(client):
+        world = (await client.get(f"/api/chats/{chat_id}/memory")).json()
+        own = (await client.get(f"/api/chats/{chat_id}/memory?role=乙")).json()
+        assert [item["kind"] for item in world["items"]] == ["summary"] + ["round"] * 5
+        assert [(item["kind"], item.get("round_no")) for item in own["items"]] == [("action", n) for n in range(1, 7)]
+        assert (await client.get(f"/api/chats/{chat_id}/memory?role=丙")).status_code == 404
+    run_api(database, scenario)
 
 
 def test_card_without_roles_saves_after_the_main_timeline(database, chat):

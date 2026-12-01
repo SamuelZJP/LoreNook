@@ -115,7 +115,7 @@ export const TABLE_LABELS: Record<string, string> = {
   chats: '聊天', characters: '角色', character_scenes: '开场', user_identities: '用户身份', definitions: '定义', writing_presets: '写作预设',
   model_configs: '模型配置', chat_model_bindings: '模型绑定', image_workflows: '图像工作流', chat_illustration_settings: '插图设置', chat_recall_settings: '记忆召回设置', chat_templates: '聊天配置',
   cast_members: '画像人物', identity_appearances: '身份外貌',
-  rounds: '回合', state_snapshots: '状态快照', episodes: '情节', illustrations: '插图',
+  rounds: '回合', state_snapshots: '状态快照', episodes: '情节', role_actions: '角色行动', role_episodes: '角色情节', illustrations: '插图',
 }
 
 export function preview(value: unknown, max = 80): string {
@@ -130,13 +130,13 @@ export function preview(value: unknown, max = 80): string {
 export const LIBRARY = 'library'
 
 export const CHAT_TABLE_GROUPS: { label: string; tables: string[] }[] = [
-  { label: '历史', tables: ['rounds', 'state_snapshots', 'episodes', 'illustrations'] },
+  { label: '历史', tables: ['rounds', 'state_snapshots', 'episodes', 'role_actions', 'role_episodes', 'illustrations'] },
   { label: '聊天副本', tables: ['chats', 'characters', 'character_scenes', 'user_identities', 'definitions', 'writing_presets', 'model_configs', 'chat_model_bindings', 'image_workflows', 'chat_illustration_settings', 'chat_recall_settings', 'cast_members', 'identity_appearances'] },
 ]
 export const LIBRARY_TABLES = ['characters', 'character_scenes', 'user_identities', 'definitions', 'writing_presets', 'model_configs', 'image_workflows', 'cast_members', 'identity_appearances', 'chat_templates']
 
 /** Tables whose rows are ordered by round and can be sorted either way. */
-export const ROUND_ORDERED = ['rounds', 'state_snapshots', 'episodes', 'illustrations']
+export const ROUND_ORDERED = ['rounds', 'state_snapshots', 'episodes', 'role_actions', 'role_episodes', 'illustrations']
 
 /** Rows of every table as staged, used to resolve references for titles and scopes. */
 export type Lookup = Record<string, Map<string, Row>>
@@ -174,7 +174,8 @@ export function roundOrder(table: string, row: Row, lookup: Lookup): number {
   if (table === 'rounds') return Number(row.round_no ?? 0)
   if (table === 'state_snapshots') return row.round_id == null ? 0 : (roundNo(lookup, row.round_id) ?? 0)
   if (table === 'episodes') return roundNo(lookup, row.start_round_id) ?? 0
-  if (table === 'illustrations') return roundNo(lookup, row.round_id) ?? 0
+  if (table === 'illustrations' || table === 'role_actions') return roundNo(lookup, row.round_id) ?? 0
+  if (table === 'role_episodes') return roundNo(lookup, lookupRow(lookup, 'episodes', row.episode_id)?.start_round_id) ?? 0
   return 0
 }
 
@@ -203,6 +204,8 @@ export function rowTitle(table: string, row: Row, lookup: Lookup): string {
       return n == null ? '未知回合后' : `第 ${n} 回合后`
     }
     case 'episodes': return String(row.title || '未命名情节')
+    case 'role_actions': return `${row.role} · 第 ${roundNo(lookup, row.round_id) ?? '?'} 回合`
+    case 'role_episodes': return `${row.role} · ${row.title || '未命名情节'}`
     case 'illustrations': return `第 ${roundNo(lookup, row.round_id) ?? '?'} 回合插图`
     case 'chat_illustration_settings': return '插图设置'
     case 'chat_recall_settings': return '记忆召回设置'
@@ -239,6 +242,11 @@ export function rowDetails(table: string, row: Row, lookup: Lookup): Detail[] {
     ]
     case 'state_snapshots': return [d('世界', worldLine(row.content)), d('角色', nameOf(lookupRow(lookup, 'characters', row.character_id)) || null)]
     case 'episodes': return [d('范围', roundRange(lookup, row.start_round_id, row.end_round_id)), d('摘要', row.summary)]
+    case 'role_actions': return [d('行动', row.summary)]
+    case 'role_episodes': {
+      const episode = lookupRow(lookup, 'episodes', row.episode_id)
+      return [d('范围', roundRange(lookup, episode?.start_round_id, episode?.end_round_id)), d('摘要', row.summary)]
+    }
     case 'chat_templates': return [d('默认', row.is_default ? '是' : '否')]
     case 'image_workflows': return [d('地址', row.base_url), d('尺寸', `${row.width}×${row.height}`)]
     case 'chat_recall_settings': return [d('启用', row.enabled ? '是' : '否'), d('情节上限', row.episode_limit), d('摘要上限', row.summary_limit), d('模型', nameOf(lookupRow(lookup, 'model_configs', row.model_config_id)) || null), d('深度', row.depth)]

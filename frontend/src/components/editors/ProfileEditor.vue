@@ -48,7 +48,9 @@ const draft = reactive<Record<Field, string>>({
 const scriptHistory = ref(0)
 // Main roles, one per line: each is a top-level state key the world engine simulates on its own.
 const rolesText = ref('')
-const memoryLimit = ref(5)
+// Each role's own state reference and update rules; the world's stay in `draft`.
+type RoleRules = { reference: string; update_rules: string }
+const roleRules = ref<Record<string, RoleRules>>({})
 const scenes = ref<SceneDraft[]>([])
 const activeFields = computed(() => (isCharacter.value ? fields : (['name', 'avatar', 'portrait', 'description'] as const)))
 
@@ -61,7 +63,8 @@ function fill(p: Profile | null, keepKeys = false) {
   if (!p && isCharacter.value && isAdmin.value) draft.state_schema = schemaExample
   scriptHistory.value = p && 'state_script_history' in p ? p.state_script_history : 0
   rolesText.value = (p && 'roles' in p ? p.roles ?? [] : []).join('\n')
-  memoryLimit.value = p && 'role_memory_limit' in p ? p.role_memory_limit ?? 5 : 5
+  roleRules.value = Object.fromEntries(Object.entries(savedRules(p)).map(([name, rules]) => [name, { ...rules }]))
+  for (const name of roles.value) roleRules.value[name] ??= { reference: '', update_rules: '' }
   const saved = p && 'scenes' in p ? p.scenes : []
   scenes.value = saved.length
     // Saving replaces scene rows, so keep the editor's keys to preserve expanded cards.
@@ -91,10 +94,21 @@ function fillScriptExample() {
 const historyInvalid = computed(() => isCharacter.value && !(Number.isInteger(scriptHistory.value) && scriptHistory.value >= 0 && scriptHistory.value <= 100))
 const roles = computed(() => rolesText.value.split('\n').map((r) => r.trim()).filter(Boolean))
 const savedRoles = computed(() => (original.value && 'roles' in original.value ? original.value.roles ?? [] : []))
-const rolesInvalid = computed(() => isCharacter.value && (new Set(roles.value).size !== roles.value.length || roles.value.includes('世界')
-  || !(Number.isInteger(memoryLimit.value) && memoryLimit.value >= 0)))
+const rolesInvalid = computed(() => isCharacter.value && (new Set(roles.value).size !== roles.value.length || roles.value.includes('世界')))
+function savedRules(p: Profile | null): Record<string, RoleRules> {
+  return p && 'role_rules' in p ? (p.role_rules ?? {}) as Record<string, RoleRules> : {}
+}
+// Every listed role has a pair to edit.
+watch(roles, (names) => { for (const name of names) roleRules.value[name] ??= { reference: '', update_rules: '' } }, { immediate: true })
+// Rules of the roles still listed, without empty pairs.
+const outgoingRules = computed(() => Object.fromEntries(roles.value.map((name) => [name, roleRules.value[name]] as const)
+  .filter(([, rules]) => rules && (rules.reference.trim() || rules.update_rules.trim()))))
+// Order-insensitive, as the server may return the rules in another order.
+const canonical = (rules: Record<string, RoleRules>) => JSON.stringify(Object.keys(rules).sort()
+  .map((name) => [name, rules[name].reference, rules[name].update_rules]))
+// Roster and role rules are saved together: the server checks every rule belongs to a listed role.
 const rolesChanged = computed(() => isCharacter.value && !rolesInvalid.value && (JSON.stringify(roles.value) !== JSON.stringify(savedRoles.value)
-  || memoryLimit.value !== (original.value && 'role_memory_limit' in original.value ? original.value.role_memory_limit ?? 5 : 5)))
+  || canonical(outgoingRules.value) !== canonical(savedRules(original.value))))
 const historyChanged = computed(() => isCharacter.value && !historyInvalid.value
   && scriptHistory.value !== (original.value && 'state_script_history' in original.value ? original.value.state_script_history : 0))
 
@@ -138,7 +152,7 @@ async function save() {
       const body: Record<string, unknown> = {}
       for (const f of activeFields.value) body[f] = outgoing(f)
       if (isCharacter.value) Object.assign(body, { scenes: sceneInputs(), state_script_history: scriptHistory.value,
-        roles: roles.value, role_memory_limit: memoryLimit.value })
+        roles: roles.value, role_rules: outgoingRules.value })
       saved = isCharacter.value ? await api.createCharacter(body as never) : await api.createIdentity(body as never)
     } else {
       // PATCH only what changed.
@@ -146,7 +160,7 @@ async function save() {
       for (const f of changed.value) body[f] = outgoing(f)
       if (scenesChanged.value) body.scenes = sceneInputs()
       if (historyChanged.value) body.state_script_history = scriptHistory.value
-      if (rolesChanged.value) Object.assign(body, { roles: roles.value, role_memory_limit: memoryLimit.value })
+      if (rolesChanged.value) Object.assign(body, { roles: roles.value, role_rules: outgoingRules.value })
       if (props.chatId) {
         saved = isCharacter.value ? await api.patchChatCharacter(props.chatId, body) : await api.patchChatIdentity(props.chatId, body)
       } else {
@@ -270,18 +284,23 @@ const defBase = computed(() => (original.value ? definitionBase(props.kind, orig
           <div class="row tight-row">
             <label class="label">主要角色</label>
             <InfoTip>
-              每行一个名字。每个名字都是状态里的一个顶级对象，由独立的角色模型扮演，含系统字段 <code>在场</code>、<code>行动</code>、<code>记忆</code>（缺少时自动补上）。
-              不填则只运行主时空模型。
+              每行一个名字。每个名字都是状态里的一个顶级对象，由独立的角色模型扮演，只有它自己能修改。
+              是否在场记在 <code>世界.在场</code>，由主时空模型判断。不填则只运行主时空模型。
             </InfoTip>
           </div>
           <textarea v-model="rolesText" class="textarea" rows="3" placeholder="每行一个角色名" />
         </div>
         <div class="field">
-          <div class="row tight-row"><label class="label">不重要记忆的保留条数</label><InfoTip>超过时遗忘最早的一条；重要记忆永久保留。</InfoTip></div>
-          <input v-model.number="memoryLimit" class="input history" type="number" min="0" step="1" />
+          <div class="row tight-row"><label class="label">状态参考信息</label><InfoTip v-if="roles.length">只给主时空模型；每个主要角色在下面另有自己的一组。</InfoTip></div>
+          <textarea v-model="draft.state_reference" class="textarea" rows="4" />
         </div>
-        <div class="field"><label>状态参考信息</label><textarea v-model="draft.state_reference" class="textarea" rows="4" /></div>
         <div class="field"><label>状态更新规则</label><textarea v-model="draft.state_update_rules" class="textarea" rows="4" /></div>
+        <template v-for="name in roles" :key="name">
+          <template v-if="roleRules[name]">
+            <div class="field"><label>「{{ name }}」的状态参考信息</label><textarea v-model="roleRules[name].reference" class="textarea" rows="3" /></div>
+            <div class="field"><label>「{{ name }}」的状态更新规则</label><textarea v-model="roleRules[name].update_rules" class="textarea" rows="3" /></div>
+          </template>
+        </template>
         <div v-if="isAdmin" class="field">
           <div class="row">
             <label class="label">状态脚本（Python，可留空）</label>
@@ -310,7 +329,7 @@ const defBase = computed(() => (original.value ? definitionBase(props.kind, orig
         <span class="spacer" />
         <span v-if="scenesInvalid" class="hint bad">开场需要名称和有效的 JSON 初始变量</span>
         <span v-else-if="historyInvalid" class="hint bad">历史状态数量需为 0–100 的整数</span>
-        <span v-else-if="rolesInvalid" class="hint bad">主要角色名不能重复或为「世界」，记忆条数需为非负整数</span>
+        <span v-else-if="rolesInvalid" class="hint bad">主要角色名不能重复或为「世界」</span>
         <span v-else-if="!creating && unsaved" class="hint">{{ unsaved }} 项未保存</span>
         <button class="btn primary" type="button" :disabled="saving || !draft.name.trim() || scenesInvalid || historyInvalid || rolesInvalid || (!creating && !unsaved)" @click="save">
           <Save /> {{ creating ? '创建' : '保存' }}

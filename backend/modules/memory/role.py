@@ -1,7 +1,7 @@
 """A role's memory: the world layout, each item as this role has it.
 
 Every round, a role has exactly one unit: the world's round where it was present, its own action where it was
-absent. Its episodes share the world's ranges, so its layout is the world layout; only rendering differs:
+absent. Its episodes share the world's ranges, so its layout is the world layout; only the items differ:
 
     full round / summary n   present: the world's        absent: its action n
     episode e                present throughout: the world's      otherwise: its own episode e
@@ -13,14 +13,16 @@ from itertools import groupby
 from backend.modules.memory.render import render_episode, render_round
 from backend.modules.memory.sources import MemorySources
 from backend.modules.state.world import is_present
-from backend.schemas.memory import EpisodeMemory, MemoryLayout
+from backend.schemas.memory import (
+    ActionMemory, EpisodeMemory, FullRoundMemory, MemoryLayout, RoundSummaryMemory,
+)
 
 
 @dataclass(frozen=True)
 class RoleSources:
     """One role's own records, addressed like the world's: actions by round number, episodes by position."""
     name: str
-    actions: dict[int, str]
+    actions: dict[int, ActionMemory]
     episodes: dict[int, EpisodeMemory]
 
 
@@ -29,40 +31,45 @@ def absent_roles(roles: list[str], worlds: list[object]) -> list[str]:
     return [name for name in roles if not all(is_present(world, name) for world in worlds)]
 
 
-def _round(number: int, full: bool, sources: MemorySources, role: RoleSources, user_name: str):
-    """(is a full round, text), or None for an absent round with no action (history before role memory)."""
+def _round(number: int, full: bool, sources: MemorySources, role: RoleSources) -> list:
+    """The role's unit for a round; nothing for an absent round without an action (history before role memory)."""
     record = sources.rounds[number]
     if not is_present(record.world, role.name):
-        return (False, role.actions[number]) if number in role.actions else None
-    return (True, render_round(record, user_name)) if full else (False, record.summary or "")
+        return [role.actions[number]] if number in role.actions else []
+    if full:
+        return [FullRoundMemory(id=record.id, round_no=number, user_input=record.user_input, ai_output=record.ai_output)]
+    return [RoundSummaryMemory(id=record.id, round_no=number, summary=record.summary or "")]
 
 
-def _episode(number: int, sources: MemorySources, role: RoleSources, user_name: str) -> list:
+def _episode(number: int, sources: MemorySources, role: RoleSources) -> list:
     episode = sources.episodes[number]
     rounds = range(episode.start_round_no, episode.end_round_no + 1)
     if all(is_present(sources.rounds[n].world, role.name) for n in rounds):
-        return [(False, render_episode(episode))]
+        return [episode]
     if number in role.episodes:
-        return [(False, render_episode(role.episodes[number]))]
+        return [role.episodes[number]]
     # An episode from before role memory: the role's units one by one.
-    return [_round(n, False, sources, role, user_name) for n in rounds]
+    return [item for n in rounds for item in _round(n, False, sources, role)]
 
 
-def render_role(layout: MemoryLayout, sources: MemorySources, role: RoleSources, user_name: str) -> str:
-    """Lines sit together; blank lines set each full round apart."""
+def role_items(layout: MemoryLayout, sources: MemorySources, role: RoleSources) -> list:
+    """The role's memory items, oldest first, the recent rounds included."""
     items = []
     for segment in layout.memory:
         for number in segment.numbers:
-            if segment.kind == "episode":
-                items += _episode(number, sources, role, user_name)
-            else:
-                items.append(_round(number, segment.kind == "round", sources, role, user_name))
-    items += [_round(number, True, sources, role, user_name) for number in layout.recent_rounds]
+            items += (_episode(number, sources, role) if segment.kind == "episode"
+                      else _round(number, segment.kind == "round", sources, role))
+    for number in layout.recent_rounds:
+        items += _round(number, True, sources, role)
+    return items
+
+
+def render_role(items: list, sources: MemorySources, user_name: str) -> str:
+    """For the role model. Lines sit together; blank lines set each full round apart."""
     blocks = []
-    for is_round, group in groupby((item for item in items if item is not None), key=lambda item: item[0]):
-        texts = [text for _, text in group]
+    for is_round, group in groupby(items, key=lambda item: item.kind == "round"):
         if is_round:
-            blocks.extend(texts)
+            blocks.extend(render_round(sources.rounds[item.round_no], user_name) for item in group)
         else:
-            blocks.append("\n".join(texts))
+            blocks.append("\n".join(render_episode(item) if item.kind == "episode" else item.summary for item in group))
     return "\n\n".join(blocks)

@@ -7,6 +7,7 @@ export const STEP_LABELS: Record<RoundRead['archive_step'], string> = {
   round_summary: '回合摘要',
   episode_decision: '情节判定',
   episode_summary: '情节摘要',
+  role_episode: '角色情节',
   complete: '已完成',
 }
 
@@ -17,6 +18,7 @@ export const STEP_ORDER: RoundRead['archive_step'][] = [
   'round_summary',
   'episode_decision',
   'episode_summary',
+  'role_episode',
   'complete',
 ]
 

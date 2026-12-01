@@ -4,12 +4,12 @@ from dataclasses import dataclass
 
 from backend.modules.memory.layout import plan_layout, validate_layout
 from backend.modules.memory.render import render_materials, render_timeline
-from backend.modules.memory.role import RoleSources, render_role
+from backend.modules.memory.role import RoleSources, render_role, role_items
 from backend.modules.memory.sources import MemorySources
 from backend.repository.models import Chat, UserIdentity
 from backend.repository.queries import Repository
 from backend.schemas.memory import (
-    ArchivedRound, ChatMemory, EpisodeMemory, MemoryLayout, MemoryMaterials, MemorySettings,
+    ActionMemory, ArchivedRound, ChatMemory, EpisodeMemory, MemoryLayout, MemoryMaterials, MemorySettings,
 )
 from backend.shared.errors import ConflictError
 
@@ -57,16 +57,23 @@ class MemoryService:
         return render_materials(layout or snapshot.layout, snapshot.sources, identity.name)
 
     def role(self, chat_id: str, name: str) -> str:
-        """One role's memory: the assembled layout, each item as this role has it."""
+        """One role's memory for its model: the assembled layout, each item as this role has it."""
         snapshot = self.snapshot(chat_id)
         identity = self.repository.get(UserIdentity, self.repository.owner_id(chat_id, UserIdentity))
-        return render_role(snapshot.layout, snapshot.sources, self._role_sources(chat_id, name, snapshot.sources),
-                           identity.name)
+        items = role_items(snapshot.layout, snapshot.sources, self._role_sources(chat_id, name, snapshot.sources))
+        return render_role(items, snapshot.sources, identity.name)
+
+    def role_timeline(self, chat_id: str, name: str) -> ChatMemory:
+        """One role's memory for display."""
+        snapshot = self.snapshot(chat_id)
+        items = role_items(snapshot.layout, snapshot.sources, self._role_sources(chat_id, name, snapshot.sources))
+        return ChatMemory(chat_id=chat_id, **snapshot.settings.model_dump(), total_rounds=len(snapshot.sources.rounds),
+                          items=items)
 
     def _role_sources(self, chat_id: str, name: str, sources: MemorySources) -> RoleSources:
         numbers = {record.id: number for number, record in sources.rounds.items()}
-        actions = {numbers[round_id]: text for round_id, text in self.repository.role_actions(chat_id, name).items()
-                   if round_id in numbers}
+        actions = {numbers[round_id]: ActionMemory(id=round_id, round_no=numbers[round_id], summary=text)
+                   for round_id, text in self.repository.role_actions(chat_id, name).items() if round_id in numbers}
         own = self.repository.role_episodes(chat_id, name)
         episodes = {number: episode.model_copy(update={"title": own[episode.id][0], "summary": own[episode.id][1]})
                     for number, episode in sources.episodes.items() if episode.id in own}

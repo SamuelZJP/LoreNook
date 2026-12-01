@@ -90,7 +90,9 @@ export const api = {
   createChat: (body: ChatCreate) => request<ChatDetail>('/api/chats', json('POST', body)),
   patchChat: (id: string, body: ChatPatch) => request<ChatDetail>(`/api/chats/${id}`, json('PATCH', body)),
   deleteChat: (id: string) => request<void>(`/api/chats/${id}`, json('DELETE')),
-  memory: (chatId: string) => request<ChatMemory>(`/api/chats/${chatId}/memory`),
+  /** The world's memory, or with `role` that main role's own. */
+  memory: (chatId: string, role?: string) =>
+    request<ChatMemory>(`/api/chats/${chatId}/memory${role ? `?role=${encodeURIComponent(role)}` : ''}`),
   memoryMaterials: (chatId: string) => request<Schemas['MemoryMaterials']>(`/api/chats/${chatId}/memory/materials`),
 
   // Chat templates (library only)

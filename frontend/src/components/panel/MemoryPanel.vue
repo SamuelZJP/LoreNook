@@ -7,22 +7,30 @@ import ErrorBox from '../ErrorBox.vue'
 import InfoTip from '../InfoTip.vue'
 import { contentBody } from '@/lib/sections'
 
-/** `timeline` replaces the assembled history for the current request; what differs is highlighted. */
+/** `timeline` replaces the assembled history for the current request; what differs is highlighted.
+ * A world card's main roles each have their own memory on the same track, shown when picked. */
 const props = defineProps<{ chat: ChatDetail; timeline?: ChatMemory | null; preparing?: string }>()
-const memory = useQuery({ queryKey: computed(() => ['memory', props.chat.id]), queryFn: () => api.memory(props.chat.id) })
+const roles = computed(() => props.chat.character.roles ?? [])
+// '' is the world's memory.
+const role = ref('')
+const memory = useQuery({
+  queryKey: computed(() => ['memory', props.chat.id, role.value]),
+  queryFn: () => api.memory(props.chat.id, role.value || undefined),
+})
 
 type Item = NonNullable<typeof memory.data.value>['items'][number]
-const shown = computed(() => props.timeline ?? memory.data.value)
+const shown = computed(() => (role.value ? memory.data.value : props.timeline ?? memory.data.value))
 const items = computed(() => shown.value?.items ?? [])
 const counts = computed(() => ({
   episode: items.value.filter((i) => i.kind === 'episode').length,
   summary: items.value.filter((i) => i.kind === 'summary').length,
   round: items.value.filter((i) => i.kind === 'round').length,
+  action: items.value.filter((i) => i.kind === 'action').length,
 }))
 
 const keyOf = (item: Item) => item.kind + item.id
 const expanded = computed(() => {
-  if (!props.timeline || !memory.data.value) return new Set<string>()
+  if (role.value || !props.timeline || !memory.data.value) return new Set<string>()
   const assembled = new Set(memory.data.value.items.map(keyOf))
   return new Set(items.value.map(keyOf).filter((k) => !assembled.has(k)))
 })
@@ -38,13 +46,13 @@ function toggleAll() {
   open.value = allOpen.value ? new Set() : new Set(items.value.map(keyOf))
 }
 
-const kindLabel = { episode: '情节', summary: '摘要', round: '完整' } as const
+const kindLabel = { episode: '情节', summary: '摘要', round: '完整', action: '行动' } as const
 function rangeOf(item: Item) {
   return item.kind === 'episode' ? `第 ${item.start_round_no}–${item.end_round_no} 回合` : `第 ${item.round_no} 回合`
 }
 function previewOf(item: Item) {
   if (item.kind === 'episode') return item.title
-  if (item.kind === 'summary') return item.summary
+  if (item.kind === 'summary' || item.kind === 'action') return item.summary
   return item.user_input || '（空）'
 }
 </script>
@@ -53,8 +61,13 @@ function previewOf(item: Item) {
   <div class="stack">
     <div class="row">
       <h3>记忆</h3>
-      <InfoTip>AI 写作时能看到的往事。较早的回合会压缩成摘要或情节；发送时与当前剧情相关的会临时展开。</InfoTip>
+      <InfoTip v-if="!role">AI 写作时能看到的往事。较早的回合会压缩成摘要或情节；发送时与当前剧情相关的会临时展开。</InfoTip>
+      <InfoTip v-else>这个角色自己的记忆：在场的回合与世界相同，不在场的回合是它自己的行动；它没有全程在场的情节换成它自己的情节。</InfoTip>
       <span class="grow" />
+      <select v-if="roles.length" v-model="role" class="select role-pick" aria-label="查看谁的记忆">
+        <option value="">世界</option>
+        <option v-for="name in roles" :key="name" :value="name">{{ name }}</option>
+      </select>
       <button class="btn ghost icon small" type="button" :title="allOpen ? '全部收起' : '全部展开'" :disabled="!items.length" @click="toggleAll"><ChevronsUpDown /></button>
       <button class="btn ghost icon small" type="button" title="刷新" @click="memory.refetch()"><RefreshCw /></button>
     </div>
@@ -65,7 +78,8 @@ function previewOf(item: Item) {
         <span class="legend episode">情节 {{ counts.episode }}</span>
         <span class="legend summary">摘要 {{ counts.summary }}</span>
         <span class="legend round">完整 {{ counts.round }}</span>
-        <span v-if="preparing" class="badge">{{ preparing }}</span>
+        <span v-if="role" class="legend action">行动 {{ counts.action }}</span>
+        <span v-if="preparing && !role" class="badge">{{ preparing }}</span>
         <span v-else-if="expanded.size" class="badge accent"><Sparkles class="spark" /> 本次展开 {{ expanded.size }}</span>
       </div>
       <div v-if="!items.length" class="empty">还没有已归档的回合</div>
@@ -83,7 +97,7 @@ function previewOf(item: Item) {
               <p class="text"><strong>{{ item.title }}</strong></p>
               <p class="text">{{ item.summary }}</p>
             </template>
-            <p v-else-if="item.kind === 'summary'" class="text">{{ item.summary }}</p>
+            <p v-else-if="item.kind === 'summary' || item.kind === 'action'" class="text">{{ item.summary }}</p>
             <template v-else>
               <p class="text"><strong>输入：</strong>{{ item.user_input || '（空）' }}</p>
               <p class="text"><strong>输出：</strong>{{ contentBody(item.ai_output) }}</p>
@@ -96,17 +110,20 @@ function previewOf(item: Item) {
 </template>
 
 <style scoped>
+.role-pick { width: auto; min-height: 30px; padding: 0 var(--space-2); font-size: var(--text-xs); }
 .legend { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-muted); }
 .legend::before { content: ''; width: 3px; height: 12px; border-radius: 2px; background: var(--border-strong); }
 .legend.episode::before { background: var(--accent); }
 .legend.summary::before { background: var(--warn); }
 .legend.round::before { background: var(--ok); }
+.legend.action::before { background: var(--text-muted); }
 .spark { width: 13px; height: 13px; flex: none; color: var(--accent); }
 .items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .items li { border-radius: var(--radius-s); background: var(--bg-sunken); border-left: 3px solid var(--border-strong); }
 .items li.episode { border-left-color: var(--accent); }
 .items li.summary { border-left-color: var(--warn); }
 .items li.round { border-left-color: var(--ok); }
+.items li.action { border-left-color: var(--text-muted); }
 .items li.expanded { background: var(--accent-soft); }
 .head {
   display: flex; align-items: center; gap: var(--space-1-5); width: 100%; height: 34px; padding: 0 var(--space-2);
