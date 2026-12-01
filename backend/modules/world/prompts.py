@@ -1,6 +1,5 @@
-"""Prompts of the three engine models. The main-timeline and role prompts are settled; the arbiter prompt is
-still TEMPORARY, just enough to run the pipeline. The previous state-update prompt is kept in `prompt-backup/`.
-Each prompt is plain tagged sections, rendered last from data the engine already decided.
+"""Prompts of the three engine models: main timeline, role and arbiter. The previous state-update prompt is kept
+in `prompt-backup/`. Each prompt is plain tagged sections, rendered last from data the engine already decided.
 """
 
 import re
@@ -126,34 +125,46 @@ ROLE_PROMPT = """<world_entries>
 以{{name}}的身份度过本回合，按 <output_format> 输出。
 </instruction>"""
 
-ARBITER_SYSTEM = "你是世界引擎的裁决者。"
-ARBITER_PROMPT = """<world_entries>
-{{world_entries}}
-</world_entries>
+ARBITER_SYSTEM = """<role>
+你是互动小说世界引擎中的裁决者。主时空和每个主要角色各自推进了本回合，彼此看不到对方的结果。你检查这些结果放在一起是否冲突，并修正冲突。
+</role>
 
-<main_scene>
-{{scene}}
-</main_scene>
+<conflicts>
+只处理两种冲突：
+- 角色的结果干扰了主时空：与 <round> 中发生的事或 <world_state> 矛盾，或不在场的角色介入了{{user}}所在的场景。
+- 角色之间互相矛盾：同一件事、同一样东西、同一个地点，在不同角色的结果里说法不一致。
+</conflicts>
 
-<previous_state>
-{{previous}}
-</previous_state>
-
-<candidate_state>
-{{candidate}}
-</candidate_state>
-
-<role_actions>
-{{actions}}
-</role_actions>
-
-<instruction>
-<candidate_state> 由多个模型分别更新而成。主要角色（{{roles}}）的变量若与世界或彼此矛盾，修正这些角色变量；世界和其他变量不能改。不新增情节，不改动没有冲突的变量。没有冲突时输出空数组。
-</instruction>
+<principles>
+- 主时空是事实，以 <round> 和 <world_state> 为准，不修改。
+- 只修正冲突的角色，改动越少越好；没有冲突的内容不动。
+- 不新增情节。
+</principles>
 
 <output_format>
-<JSONPatch>JSON Patch 数组，仅用 add、replace、remove</JSONPatch>
+先在 <Analysis> 中简要写出发现的冲突和修正方式，没有则写"无"。
+再在 <JSONPatch> 中输出对角色变量的修改，JSON Patch 数组，只用 add、replace、remove，路径以角色名开头；没有则为 []。
+最后在 <Actions> 中输出改写后的行动，JSON 对象 {"角色名": "改写后的行动"}，只含需要改写的角色；没有则为 {}。
+不使用 Markdown 代码围栏。
 </output_format>"""
+
+ARBITER_PROMPT = """<round>
+{{round}}
+</round>
+
+<world_state>
+{{world_state}}
+</world_state>
+
+<time_span>{{time_span}}</time_span>
+
+<roles>
+{{roles}}
+</roles>
+
+<instruction>
+检查 <roles> 与主时空之间、角色彼此之间是否冲突，按 <output_format> 输出。
+</instruction>"""
 
 
 def render(template: str, **values: str) -> str:

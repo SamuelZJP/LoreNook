@@ -18,7 +18,7 @@ from backend.modules.state.script import run_state_script
 from backend.modules.state.world import validate_world
 from backend.modules.world import parse
 from backend.modules.world.apply import apply_role
-from backend.modules.world.contract import with_roles
+from backend.modules.world.contract import present, with_roles
 from backend.modules.world.prompts import (
     ARBITER_PROMPT, ARBITER_SYSTEM, ROLE_ACTION, ROLE_PATCH, ROLE_PROMPT, ROLE_SYSTEM, WORLD_PROMPT, WORLD_SYSTEM,
     render,
@@ -27,10 +27,9 @@ from backend.modules.world.scope import roles_scope, within, world_scope
 from backend.schemas.catalog import DefinitionRead
 from backend.schemas.models import ModelConnection
 from backend.schemas.world import (
-    ArbiterContext, EngineNames, FinalChecks, RoleContext, RoleResult, RoundText, WorldContext,
+    ArbiterContext, Arbitration, EngineNames, FinalChecks, RoleContext, RoleResult, RoundText, WorldContext,
 )
 from backend.shared.errors import StateUpdateError
-from backend.shared.summary_header import with_header
 
 NOTHING = "（无）"
 
@@ -116,22 +115,37 @@ def update_role(context: RoleContext, client: ModelClient) -> RoleResult:
     )
     action, operations = _answer(client, context.connection, system, prompt, _role_reader(turn))
     field, skipped = apply_role(context.state[turn.name], turn.name, operations)
-    return RoleResult(field=field, action=None if action is None else with_header(turn.span, action),
-                      skipped_operations=skipped)
+    return RoleResult(field=field, action=action, skipped_operations=skipped)
 
 
-def arbitrate(context: ArbiterContext, client: ModelClient) -> tuple[dict, int]:
-    """Resolve conflicts between the separately updated parts, inside the roles' objects only."""
-    actions = "\n\n".join(f"{name}：\n{text}" for name, text in context.actions.items())
+def _arbiter_reader(text: str) -> tuple[list, dict[str, str]]:
+    found = parse.sections(text, ["JSONPatch", "Actions"])
+    return parse.json_array(found["JSONPatch"], "JSONPatch"), parse.rewrites(found["Actions"])
+
+
+def _role_block(name: str, field, action: str | None, present: bool) -> str:
+    parts = [f"<state>\n{_yaml(field)}\n</state>", *([f"<action>\n{action}\n</action>"] if action is not None else [])]
+    return f'<role name="{name}" present="{str(present).lower()}">\n' + "\n".join(parts) + "\n</role>"
+
+
+def arbitrate(context: ArbiterContext, client: ModelClient) -> Arbitration:
+    """Resolve conflicts with the main timeline and between roles, inside the roles only: their objects, and
+    the actions of absent roles."""
+    candidate, roles = context.candidate, context.roles
     prompt = render(
-        ARBITER_PROMPT, world_entries=entries(context.world_definitions, context.candidate, context.names),
-        scene=scene(context.round), previous=_yaml(context.previous), candidate=_yaml(context.candidate),
-        actions=actions or NOTHING, roles="、".join(context.roles),
+        ARBITER_PROMPT, round=scene(context.round), time_span=context.span,
+        world_state=_yaml({key: value for key, value in candidate.items() if key not in roles}),
+        roles="\n".join(_role_block(name, candidate[name], context.actions.get(name), present(candidate, name))
+                        for name in roles),
     )
-    operations = _answer(client, context.connection, ARBITER_SYSTEM, prompt, _patch)
-    kept, outside = within(operations, roles_scope(context.roles))
-    state, skipped = apply_operations(context.candidate, kept)
-    return state, outside + skipped
+    system = render(ARBITER_SYSTEM, user=context.names.user_name)
+    operations, rewrites = _answer(client, context.connection, system, prompt, _arbiter_reader)
+    kept, outside = within(operations, roles_scope(roles))
+    state, skipped = apply_operations(candidate, kept)
+    # Only an action that exists can be rewritten; others are outside the arbiter's scope.
+    actions = {name: rewrites.get(name, text) for name, text in context.actions.items()}
+    return Arbitration(state=state, actions=actions,
+                       skipped=outside + skipped + len(set(rewrites) - set(context.actions)))
 
 
 def finalize(state: dict, previous: dict, checks: FinalChecks, validator: StateValidator) -> dict:

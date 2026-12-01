@@ -72,12 +72,13 @@ def text_of(body: dict) -> tuple[str, str]:
 def classify(body: dict, system: str) -> str:
     if "记忆召回器" in system:
         return "memory_recall"
+    # The arbiter's prompt mentions the main timeline too: recognise it first.
+    if "裁决者" in system:
+        return "arbitration"
     if "主时空" in system:
         return "world_update"
     if "<knowledge>" in system:
         return "role_update"
-    if "裁决者" in system:
-        return "arbitration"
     if "连续回合" in system:
         return "episode_summary"
     if "经历写成一个事件" in system:
@@ -144,7 +145,7 @@ def handler(request: httpx.Request) -> httpx.Response:
         text = f"<Action>{name[1] if name else '角色'}在别处忙自己的事（模拟）。</Action>" if "<Action>" in system else ""
         text += "<JSONPatch>[]</JSONPatch>"
     elif step == "arbitration":
-        text = "<JSONPatch>[]</JSONPatch>"
+        text = "<Analysis>无。</Analysis>\n<JSONPatch>[]</JSONPatch>\n<Actions>{}</Actions>"
     elif step == "episode_summary":
         text = json.dumps({"title": "模拟情节", "summary": "这是一段模拟的情节摘要。" * 12},
                           ensure_ascii=False)

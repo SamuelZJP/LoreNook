@@ -30,6 +30,23 @@ def json_array(text: str, tag: str) -> list:
     return value
 
 
+def json_object(text: str, tag: str) -> dict:
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError:
+        raise ValueError(f"<{tag}> 必须是 JSON 对象") from None
+    if not isinstance(value, dict):
+        raise ValueError(f"<{tag}> 必须是 JSON 对象")
+    return value
+
+
+def rewrites(text: str) -> dict[str, str]:
+    value = json_object(text, "Actions")
+    if not all(isinstance(item, str) and item.strip() for item in value.values()):
+        raise ValueError("<Actions> 的每个值必须是非空字符串")
+    return {name: item.strip() for name, item in value.items()}
+
+
 def text(value: str, tag: str) -> str:
     if not value.strip():
         raise ValueError(f"<{tag}> 不能为空")

@@ -174,7 +174,7 @@ def engine_handler(prompts, *, fail_role=None, new_day=False):
         body = json.loads(request.content)
         system = body["systemInstruction"]["parts"][0]["text"]
         prompt = body["contents"][0]["parts"][0]["text"]
-        if "主时空" in system:
+        if "主时空" in system and "裁决者" not in system:
             prompts.setdefault("world", []).append(prompt)
             prompts.setdefault("world_system", []).append(system)
             patch = [{"op": "replace", "path": "/世界/时间", "value": "09:00"},
@@ -197,8 +197,12 @@ def engine_handler(prompts, *, fail_role=None, new_day=False):
             return text_response("".join(parts))
         if "裁决者" in system:
             prompts.setdefault("arbiter", []).append(prompt)
-            return text_response('<JSONPatch>[{"op": "replace", "path": "/甲/心情", "value": "平静"},'
-                                 '{"op": "replace", "path": "/世界/地点", "value": "裁决者改不了"}]</JSONPatch>')
+            prompts.setdefault("arbiter_system", []).append(system)
+            rewrites = {"乙": "在家写作业", "甲": "甲没有行动，改不了"} if "乙写作业" in prompt else {}
+            return text_response('<Analysis>乙的行动与主时空矛盾。</Analysis>\n'
+                                 '<JSONPatch>[{"op": "replace", "path": "/甲/心情", "value": "平静"},'
+                                 '{"op": "replace", "path": "/世界/地点", "value": "裁决者改不了"}]</JSONPatch>\n'
+                                 f"<Actions>{json.dumps(rewrites, ensure_ascii=False)}</Actions>")
         if "<memories>" in prompt:
             prompts.setdefault("role_episode", []).append(prompt)
             return text_response(json.dumps({"title": "乙的日子", "summary": "乙独自过了几天。"}, ensure_ascii=False))
@@ -229,10 +233,10 @@ def test_round_runs_world_then_isolated_roles_then_arbiter(database, world_chat)
     # The main timeline cannot reach inside a role; the arbiter can, and only there.
     assert "服装" not in saved["乙"] and saved["甲"]["心情"] == "平静" and saved["乙"]["心情"] == "好"
     assert saved["世界"]["地点"] == "" and saved["甲"]["服装"] == "校服"
-    # Only the absent role writes an action, kept with a header of its own time.
+    # Only the absent role writes an action; the arbiter may rewrite it; it is kept with its time span as header.
     with database.read() as session:
         actions = [(row.role, row.summary) for row in session.query(RoleAction)]
-    assert actions == [("乙", "2026-10-19 08:00—2026-10-20 09:00\n乙写作业")]
+    assert actions == [("乙", "2026-10-19 08:00—2026-10-20 09:00\n在家写作业")]
     # Each role sees the world and only its own entries and rules; only the present role sees the plot.
     first, second = prompts["甲"][0], prompts["乙"][0]
     assert "世界公共词条" in first and "甲的秘密" in first and "乙的秘密" not in first
@@ -243,7 +247,14 @@ def test_round_runs_world_then_isolated_roles_then_arbiter(database, world_chat)
     first_system, second_system = prompts["甲_system"][0], prompts["乙_system"][0]
     assert "<Action>" not in first_system and "<Action>" in second_system
     assert "{{" not in first_system + second_system and "路径以 /乙/ 开头" in second_system
-    assert "2026-10-19 08:00—2026-10-20 09:00\n乙写作业" in prompts["arbiter"][0]
+    # The arbiter: the round, the main timeline's result, the span, then each role in its own block.
+    arbiter, arbiter_system = prompts["arbiter"][0], prompts["arbiter_system"][0]
+    assert "{{" not in arbiter_system and "<conflicts>" in arbiter_system
+    assert "<time_span>2026-10-19 08:00—2026-10-20 09:00</time_span>" in arbiter
+    assert '<role name="乙" present="false">' in arbiter and "<action>\n乙写作业\n</action>" in arbiter
+    assert '<role name="甲" present="true">\n<state>' in arbiter and "甲的秘密" not in arbiter
+    world_state = arbiter[arbiter.index("<world_state>"):arbiter.index("</world_state>")]
+    assert "服装" not in world_state and "在场" in world_state
     # The main timeline: rules in the system prompt with the user's name, material then the task.
     world, system = prompts["world"][0], prompts["world_system"][0]
     assert "{{" not in system and "<principles>" in system and "<principles>" not in world

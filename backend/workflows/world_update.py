@@ -24,6 +24,7 @@ from backend.schemas.world import (
     WorldContext, WorldStepContext,
 )
 from backend.shared.content import extract_content
+from backend.shared.summary_header import span_header, with_header
 from backend.shared.errors import (
     ConflictError, DefinitionTemplateError, StateSchemaError, StateScriptError, StateUpdateError,
 )
@@ -166,7 +167,7 @@ def _arbiter_context(repository: Repository, chat_id: str, round_id: str) -> Arb
             actions[name] = result.action
     return ArbiterStepContext(arbiter=ArbiterContext(
         chat_id=chat_id, round_id=round_id, round=current.text(), previous=current.previous, candidate=candidate,
-        actions=actions, roles=current.roles, world_definitions=current.world_definitions(), names=current.names,
+        actions=actions, span=span_header(current.previous, world), roles=current.roles, names=current.names,
         connection=current.models.for_purpose("arbiter"),
     ), checks=current.checks())
 
@@ -175,8 +176,10 @@ def _arbiter_context(repository: Repository, chat_id: str, round_id: str) -> Arb
 def run_arbitration(database: Database, client: ModelClient, chat_id: str, round_id: str, *,
                     validator: StateValidator = validate_state) -> EngineStepResult:
     def generate(context: ArbiterStepContext):
-        state, _ = arbitrate(context.arbiter, client)
-        return finalize(state, context.arbiter.previous, context.checks, validator), context.arbiter.actions
+        result = arbitrate(context.arbiter, client)
+        state = finalize(result.state, context.arbiter.previous, context.checks, validator)
+        # An action is kept with its time span as its header, like a round summary with its time and place.
+        return state, {name: with_header(context.arbiter.span, text) for name, text in result.actions.items()}
 
     def save(repository: ArchiveRepository, result: tuple[dict, dict[str, str]]):
         state, actions = result

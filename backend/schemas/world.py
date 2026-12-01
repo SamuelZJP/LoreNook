@@ -63,7 +63,7 @@ class RoleContext(Contract):
 
 class RoleResult(Contract):
     field: dict[str, JsonValue]
-    # The action summary, header included, when the role was absent.
+    # The action's text when the role was absent; its header is added when it is saved.
     action: str | None = None
     skipped_operations: NonnegativeInt = 0
 
@@ -74,12 +74,19 @@ class ArbiterContext(Contract):
     round: RoundText
     previous: dict[str, JsonValue]
     candidate: dict[str, JsonValue]
-    # Each absent role's action summary this round.
+    # Each absent role's action this round, and the time span they cover.
     actions: dict[str, str]
+    span: str
     roles: list[str]
-    world_definitions: list[DefinitionRead]
     names: EngineNames
     connection: ModelConnection
+
+
+class Arbitration(Contract):
+    state: dict[str, JsonValue]
+    # Each absent role's action, as the arbiter left it.
+    actions: dict[str, str]
+    skipped: NonnegativeInt = 0
 
 
 class FinalChecks(Contract):
