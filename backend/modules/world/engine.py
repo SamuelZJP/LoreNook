@@ -20,8 +20,8 @@ from backend.modules.world import parse
 from backend.modules.world.apply import apply_role
 from backend.modules.world.contract import present, with_roles
 from backend.modules.world.prompts import (
-    ARBITER_DIRECTIVE, ARBITER_DIRECTIVE_PRINCIPLE, ARBITER_PROMPT, ARBITER_SYSTEM, ROLE_ACTION, ROLE_DIRECTIVE,
-    ROLE_DIRECTIVE_PRINCIPLE, ROLE_PATCH, ROLE_PROMPT, ROLE_SYSTEM, WORLD_PROMPT, WORLD_SYSTEM, render,
+    ARBITER_PROMPT, ARBITER_SYSTEM, ROLE_ACTION, ROLE_PATCH, ROLE_PLAN, ROLE_PROMPT, ROLE_SYSTEM, WORLD_PROMPT,
+    WORLD_SYSTEM, render,
 )
 from backend.modules.world.scope import roles_scope, within, world_scope
 from backend.schemas.catalog import DefinitionRead
@@ -105,25 +105,18 @@ def update_role(context: RoleContext, client: ModelClient) -> RoleResult:
     # Fragments are rendered before they are inserted: `render` never expands placeholders in supplied text.
     fragments = [*([] if turn.present else [ROLE_ACTION]), ROLE_PATCH]
     output_format = "\n".join(render(item, name=turn.name, user=names.user_name) for item in fragments)
-    directed = bool(context.directive)
-    system = render(ROLE_SYSTEM, name=turn.name, user=names.user_name, output_format=output_format,
-                    directive_principle=ROLE_DIRECTIVE_PRINCIPLE if directed else "")
+    system = render(ROLE_SYSTEM, name=turn.name, user=names.user_name, output_format=output_format)
     prompt = render(
         ROLE_PROMPT, name=turn.name, world_entries=entries(shared, context.state, names),
         role_entries=entries(own, context.state, names), reference=context.reference or NOTHING,
         update_rules=context.update_rules or NOTHING, memory=context.memory or NOTHING,
         role_state=_yaml(context.state[turn.name]), time_span=turn.span,
         round=f"\n<round>\n{scene(context.round)}\n</round>\n" if turn.present else "",
-        directive=_block(ROLE_DIRECTIVE, text=context.directive) if directed else "",
+        plan=f"\n{render(ROLE_PLAN, text=context.plan)}\n" if context.plan else "",
     )
     action, operations = _answer(client, context.connection, system, prompt, _role_reader(turn))
     field, skipped = apply_role(context.state[turn.name], turn.name, operations)
     return RoleResult(field=field, action=action, skipped_operations=skipped)
-
-
-def _block(template: str, **values: str) -> str:
-    # `render` strips its result; an inserted block keeps the blank lines around it.
-    return f"\n{render(template, **values)}\n"
 
 
 def _arbiter_reader(text: str) -> tuple[list, dict[str, str]]:
@@ -131,8 +124,9 @@ def _arbiter_reader(text: str) -> tuple[list, dict[str, str]]:
     return parse.json_array(found["JSONPatch"], "JSONPatch"), parse.rewrites(found["Actions"])
 
 
-def _role_block(name: str, field, action: str | None, present: bool) -> str:
-    parts = [f"<state>\n{_yaml(field)}\n</state>", *([f"<action>\n{action}\n</action>"] if action is not None else [])]
+def _role_block(name: str, field, action: str | None, present: bool, plan: str) -> str:
+    parts = [f"<state>\n{_yaml(field)}\n</state>", *([f"<action>\n{action}\n</action>"] if action is not None else []),
+             *([render(ROLE_PLAN, text=plan)] if plan else [])]
     return f'<role name="{name}" present="{str(present).lower()}">\n' + "\n".join(parts) + "\n</role>"
 
 
@@ -140,15 +134,14 @@ def arbitrate(context: ArbiterContext, client: ModelClient) -> Arbitration:
     """Resolve conflicts with the main timeline and between roles, inside the roles only: their objects, and
     the actions of absent roles."""
     candidate, roles, directive = context.candidate, context.roles, context.directive
+    plans = {name: directive.text for name in directive.roles} if directive else {}
     prompt = render(
         ARBITER_PROMPT, round=scene(context.round), time_span=context.span,
         world_state=_yaml({key: value for key, value in candidate.items() if key not in roles}),
-        roles="\n".join(_role_block(name, candidate[name], context.actions.get(name), present(candidate, name))
-                        for name in roles),
-        directive=_block(ARBITER_DIRECTIVE, roles="、".join(directive.roles), text=directive.text) if directive else "",
+        roles="\n".join(_role_block(name, candidate[name], context.actions.get(name), present(candidate, name),
+                                     plans.get(name, "")) for name in roles),
     )
-    system = render(ARBITER_SYSTEM, user=context.names.user_name,
-                    directive_principle=ARBITER_DIRECTIVE_PRINCIPLE if directive else "")
+    system = render(ARBITER_SYSTEM, user=context.names.user_name)
     operations, rewrites = _answer(client, context.connection, system, prompt, _arbiter_reader)
     kept, outside = within(operations, roles_scope(roles))
     state, skipped = apply_operations(candidate, kept)

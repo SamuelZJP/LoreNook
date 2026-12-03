@@ -67,7 +67,7 @@ The writing model only performs the main timeline. The state is the world, and t
 
 A world card without main roles runs only the main timeline and saves after it.
 
-**Temporary instruction**: one text with a scope of writing and any main roles. Writing gets it with each generation; the roles get it with the confirmation, as it stands then, kept as a part (`_directive`) until the state is saved. A role in scope sees it as `<directive>`, something that holds this round above its other principles. The arbiter sees it with the roles it reached whenever any did, to keep what it asked for: conflicts are fixed on other roles first, though the main timeline still wins. The main timeline never sees it: the round already carries whatever writing made of it.
+**Temporary instruction**: one text with a scope of writing and any main roles. Writing gets it with each generation; the roles get it with the confirmation, as it stands then, kept as a part (`_directive`) until the state is saved. A role in scope sees it as its `<plan>`, with no other rule; the arbiter sees the same `<plan>` in each such role's block. The main timeline never sees it: the round already carries whatever writing made of it.
 
 ### State script
 

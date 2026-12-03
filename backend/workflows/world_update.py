@@ -128,7 +128,7 @@ def _role_context(repository: Repository, chat_id: str, round_id: str, name: str
         reference=substitute_names(rules.get("reference", ""), **names),
         update_rules=substitute_names(rules.get("update_rules", ""), **names),
         memory=MemoryService(repository).role(chat_id, name), round=current.text(),
-        directive=directive.text if directive is not None and name in directive.roles else "", names=current.names, connection=current.models.for_purpose("role"),
+        plan=directive.text if directive is not None and name in directive.roles else "", names=current.names, connection=current.models.for_purpose("role"),
     )
 
 
