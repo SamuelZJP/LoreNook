@@ -116,7 +116,7 @@ def test_invalid_configuration_fails_before_network(make_client, config_values, 
 
 
 @pytest.mark.parametrize("status", [301, 302, 400, 401, 403, 429, 500, 503])
-def test_http_errors_are_sanitized_without_redirects_or_retries(make_client, status):
+def test_http_errors_are_sanitized_without_redirects(make_client, status):
     seen = []
     def handler(request):
         seen.append(request)
@@ -127,6 +127,69 @@ def test_http_errors_are_sanitized_without_redirects_or_retries(make_client, sta
     assert error.value.kind == "http" and error.value.upstream_status == status
     assert "private-test-key" not in str(error.value) and "provider-internals" not in str(error.value)
     assert len(seen) == 1
+
+
+def test_retryable_failures_are_tried_again_until_one_succeeds(make_client):
+    failures = [httpx.Response(503), httpx.Response(429), httpx.ReadTimeout("slow"), httpx.Response(200, content=b"[]")]
+    seen = []
+    def handler(request):
+        seen.append(request)
+        if len(seen) <= len(failures):
+            failure = failures[len(seen) - 1]
+            if isinstance(failure, Exception):
+                raise failure
+            return failure
+        return httpx.Response(200, json=RESULT)
+    request = BuiltRequest(api_type=API, body=BODY)
+    assert make_client(handler).invoke(connection(retries=4), request).response == RESULT
+    assert len(seen) == 5 and all(item.content == seen[0].content for item in seen)
+
+
+def test_last_error_is_raised_with_the_retry_count(make_client):
+    seen = []
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(500)
+    with pytest.raises(ModelCallError) as error:
+        make_client(handler).invoke(connection(retries=2), BuiltRequest(api_type=API, body=BODY))
+    assert len(seen) == 3 and error.value.kind == "http" and error.value.upstream_status == 500
+    assert error.value.message.endswith("（已重试 2 次）") and str(error.value) == error.value.message
+
+
+@pytest.mark.parametrize("status,calls", [(400, 1), (401, 1), (403, 1), (404, 1), (302, 1), (408, 3), (429, 3), (502, 3)])
+def test_only_statuses_another_try_may_fix_are_retried(make_client, status, calls):
+    seen = []
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(status)
+    with pytest.raises(ModelCallError):
+        make_client(handler).invoke(connection(retries=2), BuiltRequest(api_type=API, body=BODY))
+    assert len(seen) == calls
+
+
+def test_configuration_errors_are_never_retried(make_client):
+    with pytest.raises(ModelConfigurationError):
+        make_client(lambda request: httpx.Response(200, json=RESULT)).invoke(
+            connection(retries=3), BuiltRequest(api_type="deepseek_chat_completions", body=BODY))
+
+
+def test_a_response_the_caller_cannot_read_is_retried(make_client):
+    seen, reads = [], []
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=RESULT)
+    def read(response):
+        reads.append(response)
+        if len(reads) < 3:
+            raise ValueError("看不懂")
+        return "读到了"
+    client = make_client(handler)
+    request = BuiltRequest(api_type=API, body=BODY)
+    assert client.ask(connection(retries=3), request, read) == "读到了" and len(seen) == 3
+    assert reads[0] == RESULT
+    with pytest.raises(ConflictError) as error:
+        client.ask(connection(retries=1), request, lambda response: (_ for _ in ()).throw(ConflictError("不行")))
+    assert str(error.value) == "不行（已重试 1 次）" and len(seen) == 5
 
 
 @pytest.mark.parametrize("failure,kind", [
@@ -249,6 +312,7 @@ def test_model_copy_bindings_deletion_and_detached_connection(database, chat):
         service = ModelService(Repository(session), chat[0])
         selected = service.for_purpose("writing")
         assert selected == service.for_purpose("world")
+        assert selected.retries == 0  # The test user's setting
         with pytest.raises(ConflictError):
             service.for_purpose("episode_summary")
     assert selected.api_key.get_secret_value() == "private-test-key"

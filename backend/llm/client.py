@@ -1,10 +1,14 @@
-"""Single synchronous JSON model call, with injectable HTTP transport for tests.
+"""Synchronous JSON model calls, with injectable HTTP transport for tests.
 
 A streaming config reads server-sent events and joins them into the non-streaming response shape,
-so callers never see the difference.
+so callers never see the difference. A failed call is tried again `connection.retries` times; with `ask`,
+a response the caller cannot read counts as a failure too. The last error is raised with the count noted.
 """
 
+from collections.abc import Callable
 import json
+import time
+from typing import TypeVar
 
 import httpx
 
@@ -18,9 +22,34 @@ from backend.schemas.models import ModelConnection, ModelResponse
 from backend.schemas.presets import BuiltRequest
 from backend.shared.errors import ModelCallError, ModelConfigurationError
 
+T = TypeVar("T")
+RETRY_DELAY_SECONDS = 1.0
+# Statuses another try may fix; any other non-success status means the request itself is wrong.
+RETRYABLE_STATUSES = {408, 429}
+
 
 def _invalid_constant(value):
     raise ValueError("Response contains a non-JSON number")
+
+
+def _retryable(error: Exception) -> bool:
+    if isinstance(error, ModelConfigurationError):
+        return False
+    if isinstance(error, ModelCallError):
+        if error.kind == "http":
+            status = error.upstream_status or 0
+            return status in RETRYABLE_STATUSES or status >= 500
+        return error.kind != "response_too_large"
+    return True
+
+
+def _noted(error: Exception, retries: int) -> Exception:
+    """The same error, its message ending with how many times the call was tried again."""
+    note = f"（已重试 {retries} 次）"
+    if isinstance(getattr(error, "message", None), str):
+        error.message += note
+    error.args = (f"{error}{note}", *error.args[1:]) if error.args else (note,)
+    return error
 
 
 class ModelClient:
@@ -39,6 +68,24 @@ class ModelClient:
         self.http.close()
 
     def invoke(self, config: ModelConnection, request: BuiltRequest) -> ModelResponse:
+        return self._retrying(config, request, lambda response: response)
+
+    def ask(self, config: ModelConnection, request: BuiltRequest, read: Callable[[dict], T]) -> T:
+        """`read` turns the response into the caller's result; an error it raises is retried like a failed call."""
+        return self._retrying(config, request, lambda response: read(response.response))
+
+    def _retrying(self, config: ModelConnection, request: BuiltRequest, read: Callable[[ModelResponse], T]) -> T:
+        attempt = 0
+        while True:
+            try:
+                return read(self._call(config, request))
+            except Exception as error:
+                if attempt == config.retries or not _retryable(error):
+                    raise _noted(error, attempt) if attempt else error
+            attempt += 1
+            time.sleep(RETRY_DELAY_SECONDS)
+
+    def _call(self, config: ModelConnection, request: BuiltRequest) -> ModelResponse:
         if config.api_type != request.api_type:
             raise ModelConfigurationError("预设目标接口与模型配置的 api_type 不一致")
         adapter = self.adapters.get(config.api_type)

@@ -10,7 +10,7 @@ from backend.modules.presets.runtime import PresetRuntime
 from backend.repository.archive import ArchiveRepository
 from backend.repository.models import (
     Base, Character, Chat, ChatModelBinding, Definition, ModelConfig, StateSnapshot,
-    UserIdentity, WritingPreset,
+    User, UserIdentity, WritingPreset,
 )
 from backend.repository.queries import Repository
 from backend.tests.test_catalog_api import run_api
@@ -308,6 +308,26 @@ def test_retry_after_parse_failure_has_no_saved_candidate(database, writing_chat
         assert retried.status_code == 200 and retried.json()["ai_output"] == OUTPUT
     run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
     assert len(calls) == 2 and database_contents(database) == before
+
+
+@pytest.mark.parametrize("blank_replies,status", [(2, 200), (3, 422)])
+def test_unparsable_output_is_retried_by_the_account_setting(database, writing_chat, blank_replies, status):
+    ids = writing_chat
+    with database.transaction() as session:
+        session.scalar(select(User)).model_retries = 2
+    calls = []
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"text": " " if len(calls) <= blank_replies else OUTPUT})
+    async def scenario(client):
+        result = await client.post(f"/api/chats/{ids['chat_id']}/writing", json={"user_input": "输入"})
+        assert result.status_code == status, result.text
+        if status == 200:
+            assert result.json()["ai_output"] == OUTPUT
+        else:
+            assert result.json()["detail"]["message"].endswith("（已重试 2 次）")
+    run_api(database, scenario, llm_transport=httpx.MockTransport(handler))
+    assert len(calls) == 3
 
 
 @pytest.mark.parametrize("user_input,instruction,expected", [

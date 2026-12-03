@@ -13,6 +13,7 @@ import secrets
 from backend.modules.accounts.passwords import DUMMY_HASH, hash_password, verify_password
 from backend.repository.accounts import AccountRepository
 from backend.repository.models import LoginSession, User
+from backend.schemas.accounts import AccountSettings
 from backend.shared.errors import ConflictError, NotFoundError
 
 SESSION_DAYS = 30
@@ -83,6 +84,22 @@ class AccountService:
         user = self.repository.user_by_name(username)
         if user is None:
             raise NotFoundError(f"用户 {username} 不存在")
+        return user
+
+    # Settings
+
+    def settings(self, user_id: str) -> AccountSettings:
+        return AccountSettings(model_retries=self._user_by_id(user_id).model_retries)
+
+    def update_settings(self, user_id: str, settings: AccountSettings) -> AccountSettings:
+        user = self._user_by_id(user_id)
+        user.model_retries = settings.model_retries
+        return self.settings(user_id)
+
+    def _user_by_id(self, user_id: str) -> User:
+        user = self.repository.user(user_id)
+        if user is None:
+            raise NotFoundError("用户不存在")
         return user
 
     # Sessions

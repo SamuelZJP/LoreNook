@@ -82,6 +82,8 @@ class ModelConnection(Contract):
     default_parameters: dict[str, JsonValue] = Field(default_factory=dict)
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS
     streaming: bool = False
+    # Further tries after a failed call; the account's setting fills it.
+    retries: int = 0
 
 
 class ModelResponse(Contract):

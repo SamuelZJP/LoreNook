@@ -27,9 +27,8 @@ def generate_writing(database: Database, client: ModelClient, chat_id: str, user
     materials = resolve_writing_materials(snapshot, user_input, instruction)
     runtime = PresetRuntime()
     request = runtime.build(snapshot.source, materials)
-    response = client.invoke(connection, request)
     # Use the same source snapshot even if the saved preset was edited in flight.
-    output = runtime.parse(snapshot.source, response.response)
+    output = client.ask(connection, request, lambda response: runtime.parse(snapshot.source, response))
     return WritingResult(
         chat_id=chat_id, preset_id=snapshot.preset_id, model_config_id=model_config_id,
         state_snapshot_id=snapshot.state_snapshot_id, based_on_round_id=snapshot.based_on_round_id,

@@ -12,6 +12,7 @@ from backend.config import Settings
 from backend.main import create_app
 from backend.modules.accounts.service import AccountService
 from backend.modules.accounts.throttle import LoginThrottle
+from backend.modules.models.service import ModelService
 from backend.modules.presence import HIGHEST, LOWEST, online_count
 from backend.repository.accounts import AccountRepository
 from backend.repository.models import Chat
@@ -296,3 +297,26 @@ def test_only_administrators_write_character_python(database):
             dropped = await writer.post("/api/character-cards/import", content=card)
             assert dropped.status_code == 201 and dropped.json()["state_schema"] == ""
     run_app(database, scenario)
+
+
+def test_model_retries_are_an_account_setting(database):
+    other = add_user(database, "other", model_retries=3)
+    created = {}
+
+    async def scenario(client):
+        async with client() as browser:
+            await sign_in(browser)
+            assert (await browser.get("/api/auth/settings")).json() == {"model_retries": 0}
+            for bad in (-1, 11, "多"):
+                assert (await browser.put("/api/auth/settings", json={"model_retries": bad})).status_code == 422
+            saved = await browser.put("/api/auth/settings", json={"model_retries": 5})
+            assert saved.status_code == 200 and saved.json() == {"model_retries": 5}
+            config = await browser.post("/api/model-configs", json={
+                "name": "模型", "api_type": "google_generate_content", "base_url": "https://provider.test/v1beta",
+                "model": "example-model"})
+            created["id"] = config.json()["id"]
+    run_app(database, scenario)
+    # A connection carries its owner's setting, whoever runs the call.
+    with scoped(SYSTEM), database.read() as session:
+        assert AccountRepository(session).user(other).model_retries == 3
+        assert ModelService(Repository(session)).connection(created["id"]).retries == 5

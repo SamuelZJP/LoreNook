@@ -2,7 +2,7 @@ import json
 
 from sqlalchemy.exc import IntegrityError
 
-from backend.repository.models import Chat, ModelConfig
+from backend.repository.models import Chat, ModelConfig, User
 from backend.repository.queries import Repository
 from backend.schemas.chats import ModelPurpose
 from backend.schemas.models import ModelConfigCreate, ModelConfigPatch, ModelConfigRead, ModelConnection
@@ -59,7 +59,9 @@ class ModelService:
 
     def connection(self, config_id: str) -> ModelConnection:
         record = self.repository.get_owned(ModelConfig, config_id, self.chat_id)
-        return ModelConnection(**{name: getattr(record, name) for name in ModelConnection.model_fields})
+        values = {name: getattr(record, name) for name in ModelConnection.model_fields if name != "retries"}
+        owner = self.repository.session.get(User, record.owner_id)
+        return ModelConnection(**values, retries=owner.model_retries if owner else 0)
 
     def for_purpose(self, purpose: ModelPurpose) -> ModelConnection:
         if self.chat_id is None:

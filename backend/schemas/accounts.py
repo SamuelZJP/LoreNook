@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 
 from backend.schemas.common import Contract
 
@@ -13,3 +13,7 @@ class LoginRequest(Contract):
 class AccountRead(Contract):
     username: str
     role: str
+
+
+class AccountSettings(Contract):
+    model_retries: Annotated[int, Field(ge=0, le=10)]

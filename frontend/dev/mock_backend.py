@@ -7,7 +7,8 @@ character is missing: characters with many nested state fields and chats already
 
     python frontend/dev/mock_backend.py [--port 8000] [--db data/mock.db] [--reset] [--no-seed]
 
-Markers in the user input control the mock models (they reach every prompt that includes the input):
+Markers in the user input control the mock models (they reach every prompt that includes the input).
+"First call fails" markers are absorbed by automatic retries; set 模型重试次数 to 0 under 设置 → 高级 to see them fail:
     [[fail-writing]]          writing call returns HTTP 500 (every time)
     [[fail-world_update]]     first main-timeline call fails; retry succeeds
     [[fail-role_update]]      each role's first call fails; retry asks only those roles again

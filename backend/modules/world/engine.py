@@ -51,13 +51,15 @@ def scene(round: RoundText) -> str:
 
 def _answer(client: ModelClient, connection: ModelConnection, system: str, prompt: str,
             read: Callable[[str], object]):
-    response = client.invoke(connection, text_request(connection.api_type, system, prompt)).response
-    try:
-        return read(response_text(connection.api_type, response))
-    except (KeyError, TypeError, RecursionError):
-        raise StateUpdateError("模型响应必须是正常完成的单个候选") from None
-    except ValueError as error:
-        raise StateUpdateError(f"模型响应无效：{error}" if str(error) else "模型响应必须是正常完成的单个候选") from None
+    def checked(response: dict):
+        try:
+            return read(response_text(connection.api_type, response))
+        except (KeyError, TypeError, RecursionError):
+            raise StateUpdateError("模型响应必须是正常完成的单个候选") from None
+        except ValueError as error:
+            raise StateUpdateError(f"模型响应无效：{error}" if str(error) else "模型响应必须是正常完成的单个候选") from None
+
+    return client.ask(connection, text_request(connection.api_type, system, prompt), checked)
 
 
 def _patch(text: str) -> list:

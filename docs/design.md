@@ -39,7 +39,7 @@ The concepts, rules and reasons behind the code. For *how* something is implemen
 
 ## Round lifecycle
 
-1. User sends input. Memory recall decides the memory layout if it is on. Enabled definitions are rendered against the latest state, memory is rendered, the preset builds a request, the writing model is called **once**, and the preset parses the response.
+1. User sends input. Memory recall decides the memory layout if it is on. Enabled definitions are rendered against the latest state, memory is rendered, the preset builds a request, the writing model is called **once** (retried on failure, see Model calls), and the preset parses the response.
 2. The result is shown as an unconfirmed **candidate**. It lives only in browser memory — not in the database. The user can edit the AI output (full raw text, tags included) or regenerate (optionally after editing the input). The edited text is what gets saved and archived.
 3. On confirm, the round text is saved and archiving runs:
 
@@ -237,6 +237,7 @@ function parse(response)  { return 'full AI output text'; }  // throw Error to f
 - `base_url` is the API root including version (e.g. `https://generativelanguage.googleapis.com/v1beta`).
 - Config `default_parameters` are merged recursively into the request; explicit preset values win (including `false`, `0`, `""`, `null`); arrays replace whole.
 - Config `timeout_seconds` (10–1800, default 300) is how long a call may go without receiving data. Without streaming that caps the wait for the whole response.
+- **Retries** are an account setting (`model_retries`, 0–10, default 3), the same for every call. A failed call is tried again after a second: timeouts, network errors, 408, 429, 5xx, provider error objects, invalid JSON, and a response the caller cannot read (no normal finish, empty text, a preset or engine parse failure). Configuration errors, other 4xx and oversized responses are not. Only the last error reaches the user, noted with the retry count.
 - Config `streaming` (default off) receives the response as server-sent events, for gateways that cut off a request with no data for too long. The switch owns DeepSeek's `stream` and Google's `streamGenerateContent?alt=sse`; chunks are joined into the non-streaming response shape, so presets and parsers don't change. The browser still gets one complete response.
 - Each chat binds a config to each purpose: `writing`, `world`, `role`, `arbiter`, `round_summary`, `episode_summary` (role episodes too). Purposes may share a config.
 - `LORENOOK_LLM_RECORDING_DIRECTORY` (optional) records full requests/responses. Off by default; records contain chat content. The HTTP client ignores `HTTP(S)_PROXY`.

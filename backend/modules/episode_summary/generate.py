@@ -57,10 +57,11 @@ def generate_role_episode(context: RoleEpisodeContext, client: ModelClient) -> G
 
 
 def _call(client: ModelClient, connection, system: str, prompt: str) -> GeneratedEpisode:
-    request = text_request(connection.api_type, system, prompt, json_output=True)
-    response = client.invoke(connection, request).response
-    try:
-        text = response_text(connection.api_type, response)
-    except ValueError as error:
-        raise EpisodeSummaryError("情节摘要响应必须是正常完成的单个候选，并提供非空文本") from error
-    return parse_episode(text)
+    def read(response: dict) -> GeneratedEpisode:
+        try:
+            text = response_text(connection.api_type, response)
+        except ValueError as error:
+            raise EpisodeSummaryError("情节摘要响应必须是正常完成的单个候选，并提供非空文本") from error
+        return parse_episode(text)
+
+    return client.ask(connection, text_request(connection.api_type, system, prompt, json_output=True), read)

@@ -12,6 +12,9 @@ class AccountRepository:
     def __init__(self, session: Session):
         self.session = session
 
+    def user(self, user_id: str) -> User | None:
+        return self.session.get(User, user_id)
+
     def user_by_name(self, username: str) -> User | None:
         return self.session.scalar(select(User).where(User.username == username))
 

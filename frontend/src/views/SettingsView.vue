@@ -10,7 +10,8 @@ import { categoryDefaultMode, prefs, resetPrefs, REPLY_CAP_RANGE, type RenderCat
 import { EN_FONTS, ZH_FONTS } from '@/lib/fonts'
 import BackdropPreference from '@/features/illustrations/components/BackdropPreference.vue'
 import { illustrationsAvailable } from '@/features/illustrations/access'
-import { isAdmin } from '@/features/account/session'
+import { isAdmin, isDemo } from '@/features/account/session'
+import ModelRetries from '@/features/account/ModelRetries.vue'
 
 type Section = 'appearance' | 'reading' | 'input' | 'advanced'
 const SECTIONS: { id: Section; label: string }[] = [
@@ -185,6 +186,7 @@ const sample = `<think>她还不确定该不该提起那封信，也许先试探
 
         <!-- Advanced -->
         <template v-else>
+          <ModelRetries v-if="!isDemo" />
           <section class="card card-pad stack">
             <div class="row">
               <h2>输出标签</h2>

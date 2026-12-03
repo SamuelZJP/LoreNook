@@ -17,9 +17,11 @@ def generate_summary(context: RoundSummaryContext, client: ModelClient) -> str:
         raise RoundSummaryError(str(error)) from error
     request = text_request(context.connection.api_type, render_system(context.user_name),
                            render_prompt(context, content))
-    response = client.invoke(context.connection, request).response
-    try:
-        body = response_text(context.connection.api_type, response)
-    except ValueError as error:
-        raise RoundSummaryError("回合摘要响应必须是正常完成的单个候选，并提供非空文本") from error
-    return with_header(round_header(context.state), body)
+
+    def read(response: dict) -> str:
+        try:
+            return response_text(context.connection.api_type, response)
+        except ValueError as error:
+            raise RoundSummaryError("回合摘要响应必须是正常完成的单个候选，并提供非空文本") from error
+
+    return with_header(round_header(context.state), client.ask(context.connection, request, read))

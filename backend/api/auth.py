@@ -7,7 +7,7 @@ from backend.api.access import COOKIE, account_of
 from backend.api.dependencies import DatabaseDependency
 from backend.modules.accounts.service import SESSION_DAYS, AccountService
 from backend.repository.accounts import AccountRepository
-from backend.schemas.accounts import AccountRead, LoginRequest
+from backend.schemas.accounts import AccountRead, AccountSettings, LoginRequest
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -65,3 +65,15 @@ def logout(request: Request, database: DatabaseDependency):
 def me(request: Request):
     account = account_of(request)
     return AccountRead(username=account.username, role=account.role)
+
+
+@router.get("/settings", response_model=AccountSettings)
+def read_settings(request: Request, database: DatabaseDependency):
+    with database.read() as session:
+        return AccountService(AccountRepository(session)).settings(account_of(request).id)
+
+
+@router.put("/settings", response_model=AccountSettings)
+def update_settings(payload: AccountSettings, request: Request, database: DatabaseDependency):
+    with database.transaction() as session:
+        return AccountService(AccountRepository(session)).update_settings(account_of(request).id, payload)

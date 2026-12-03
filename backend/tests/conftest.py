@@ -16,9 +16,11 @@ TEST_USERNAME, TEST_PASSWORD = "tester", "test-password"
 _TEST_HASH = hash_password(TEST_PASSWORD)
 
 
-def add_user(database: Database, username: str, role: str = "user", password_hash: str = _TEST_HASH) -> str:
+def add_user(database: Database, username: str, role: str = "user", password_hash: str = _TEST_HASH,
+             model_retries: int = 0) -> str:
+    """Test users try a model call once, so a scripted failure reaches the code under test."""
     with database.transaction() as session:
-        user = User(username=username, password_hash=password_hash, role=role)
+        user = User(username=username, password_hash=password_hash, role=role, model_retries=model_retries)
         session.add(user)
         session.flush()
         return user.id
@@ -35,6 +37,11 @@ def migration_config(path: Path) -> Config:
     config = Config(str(PROJECT_ROOT / "alembic.ini"))
     config.set_main_option("sqlalchemy.url", f"sqlite:///{path.as_posix()}".replace("%", "%%"))
     return config
+
+
+@pytest.fixture(autouse=True)
+def no_retry_delay(monkeypatch):
+    monkeypatch.setattr("backend.llm.client.RETRY_DELAY_SECONDS", 0)
 
 
 @pytest.fixture(autouse=True)

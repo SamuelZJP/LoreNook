@@ -63,6 +63,8 @@ class User(Identified, Timestamped, Base):
     disabled: Mapped[bool] = mapped_column(
         Boolean(create_constraint=True, name="disabled_bool"), default=False, server_default="0"
     )
+    # How many times a failed model call is tried again before the user sees the error.
+    model_retries: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
     __table_args__ = (CheckConstraint("role IN ('admin', 'user', 'demo')", name="valid_role"),)
 
 

@@ -31,10 +31,13 @@ def judge(context: RecallContext, stage: str, candidates: dict[str, str], limit:
         return []
     lines = [f"[{label}] {text}" for label, text in candidates.items()]
     request = text_request(context.connection.api_type, SYSTEM, render_prompt(context, stage, lines, limit), json_output=True)
-    response = client.invoke(context.connection, request).response
-    try:
-        text = response_text(context.connection.api_type, response)
-    except ValueError as error:
-        raise RecallError("记忆召回响应必须是正常完成的单个候选，并提供非空文本") from error
-    chosen = [label for label in dict.fromkeys(parse_ids(text)) if label in candidates]
+
+    def read(response: dict) -> list[str]:
+        try:
+            text = response_text(context.connection.api_type, response)
+        except ValueError as error:
+            raise RecallError("记忆召回响应必须是正常完成的单个候选，并提供非空文本") from error
+        return parse_ids(text)
+
+    chosen = [label for label in dict.fromkeys(client.ask(context.connection, request, read)) if label in candidates]
     return [int(label[1:]) for label in chosen[:limit]]
