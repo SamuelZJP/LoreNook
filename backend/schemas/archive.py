@@ -1,6 +1,8 @@
 from datetime import datetime
 from typing import Literal
 
+from pydantic import Field
+
 from backend.schemas.chats import StateRead
 from backend.schemas.common import Contract, Name
 from backend.schemas.episode_summary import EpisodeRead
@@ -17,6 +19,9 @@ class ArchiveConfirm(Contract):
     user_input: str
     ai_output: Name
     based_on_round_id: str | None
+    # The temporary instruction as it stands at confirmation, for the listed main roles' turn this round.
+    instruction: str = ""
+    instruction_roles: list[str] = Field(default_factory=list)
 
 
 class ArchiveRetry(Contract):

@@ -15,6 +15,13 @@ class RoleTurn(Contract):
     span: str
 
 
+class Directive(Contract):
+    """The user's temporary instruction for some main roles this round: their turns must make it hold, and the
+    arbiter keeps what it asked for."""
+    text: str
+    roles: list[str]
+
+
 class RoundText(Contract):
     user_name: str
     user_input: str
@@ -57,6 +64,8 @@ class RoleContext(Contract):
     # Its memory: the world layout, each item as this role has it.
     memory: str
     round: RoundText
+    # The temporary instruction when this role is in its scope.
+    directive: str = ""
     names: EngineNames
     connection: ModelConnection
 
@@ -78,6 +87,7 @@ class ArbiterContext(Contract):
     actions: dict[str, str]
     span: str
     roles: list[str]
+    directive: Directive | None = None
     names: EngineNames
     connection: ModelConnection
 

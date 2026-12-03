@@ -34,8 +34,8 @@ export interface WriteStep {
 }
 
 /**
- * Keep the temporary instruction across confirmed rounds. Shared by all chats for this page
- * session (ChatView remounts per chat); switching chats still clears the instruction itself.
+ * Keep the temporary instruction and its scope across confirmed rounds. Shared by all chats for this page
+ * session (ChatView remounts per chat); switching chats still clears the instruction and its scope.
  */
 const keepInstruction = ref(false)
 
@@ -46,8 +46,12 @@ const keepInstruction = ref(false)
 export function useRoundFlow(chatId: Ref<string>, writeStep?: WriteStep) {
   const qc = useQueryClient()
   const input = ref('')
-  /** Temporary instruction: sent with the next generation, never part of the saved round. */
+  /** Temporary instruction: never part of the saved round. Writing gets it with each generation when in scope;
+   * the main roles in scope get it with the confirmation, as it stands then. */
   const instruction = ref('')
+  const instructionWriting = ref(true)
+  const instructionRoles = ref<string[]>([])
+  const writingInstruction = computed(() => (instructionWriting.value ? instruction.value : ''))
   /** The instruction the current candidate was generated with. */
   const usedInstruction = ref('')
   const candidate = ref<WritingResult | null>(null)
@@ -68,7 +72,7 @@ export function useRoundFlow(chatId: Ref<string>, writeStep?: WriteStep) {
 
   watch(chatId, () => {
     clearInputs()
-    instruction.value = ''
+    clearInstruction()
     candidate.value = null
     error.value = null
     busy.value = null
@@ -118,9 +122,15 @@ export function useRoundFlow(chatId: Ref<string>, writeStep?: WriteStep) {
   /** Input differs from the candidate's paired input: confirmation would mismatch them. */
   const inputChanged = computed(() => !!candidate.value && candidate.value.user_input !== input.value)
 
+  function clearInstruction() {
+    instruction.value = ''
+    instructionWriting.value = true
+    instructionRoles.value = []
+  }
+
   function clearInputs() {
     input.value = ''
-    if (!keepInstruction.value) instruction.value = ''
+    if (!keepInstruction.value) clearInstruction()
   }
 
   function refreshAll() {
@@ -130,7 +140,7 @@ export function useRoundFlow(chatId: Ref<string>, writeStep?: WriteStep) {
     }
   }
 
-  const writeRequest = () => ({ input: input.value, instruction: instruction.value })
+  const writeRequest = () => ({ input: input.value, instruction: writingInstruction.value })
   /** The layout the next write would use; the request preview shows the same. */
   const preparedLayout = () => writeStep?.current(writeRequest()) ?? null
 
@@ -138,7 +148,7 @@ export function useRoundFlow(chatId: Ref<string>, writeStep?: WriteStep) {
     if (busy.value || unfinished.value) return
     startedAt.value = Date.now()
     error.value = null
-    const sent = instruction.value
+    const sent = writingInstruction.value
     let layout: MemoryLayout | null = null
     if (skipPrepare) {
       writeStep?.reset()
@@ -193,6 +203,8 @@ export function useRoundFlow(chatId: Ref<string>, writeStep?: WriteStep) {
         user_input: c.user_input,
         ai_output: c.ai_output,
         based_on_round_id: c.based_on_round_id,
+        instruction: instruction.value,
+        instruction_roles: instructionRoles.value,
       })
       candidate.value = null
       clearInputs()
@@ -281,7 +293,7 @@ export function useRoundFlow(chatId: Ref<string>, writeStep?: WriteStep) {
   const elapsed = computed(() => (busy.value ? Math.max(0, Math.floor((now.value - startedAt.value) / 1000)) : 0))
 
   return {
-    input, instruction, keepInstruction, usedInstruction, candidate, phase, error, elapsed, inputChanged, archive, latestRound, unfinished,
+    input, instruction, instructionWriting, instructionRoles, writingInstruction, keepInstruction, usedInstruction, candidate, phase, error, elapsed, inputChanged, archive, latestRound, unfinished,
     draft, editing, edited, hasEdits, preparedLayout, prepareLabel: writeStep?.label ?? '',
     generate, confirm, retry, discardCandidate, checkProgress, refreshAll,
     startEdit, applyEdit, cancelEdit, revertEdit,

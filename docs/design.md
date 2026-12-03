@@ -67,6 +67,8 @@ The writing model only performs the main timeline. The state is the world, and t
 
 A world card without main roles runs only the main timeline and saves after it.
 
+**Temporary instruction**: one text with a scope of writing and any main roles. Writing gets it with each generation; the roles get it with the confirmation, as it stands then, kept as a part (`_directive`) until the state is saved. A role in scope sees it as `<directive>`, something that holds this round above its other principles. The arbiter sees it with the roles it reached whenever any did, to keep what it asked for: conflicts are fixed on other roles first, though the main timeline still wins. The main timeline never sees it: the round already carries whatever writing made of it.
+
 ### State script
 
 A character may carry a Python `state_script` defining `process(state, previous, history)`. It runs on the round's final state, after the last engine step:
@@ -224,7 +226,7 @@ function parse(response)  { return 'full AI output text'; }  // throw Error to f
 - `memory` is finished text with no tags, empty when there is nothing older than the recent rounds. An episode with a title shows `【标题】` on the line after its date and location. It may contain expanded rounds. The preset defines the `<memory>` tags and placement; it never assembles memory itself.
 - `recent_rounds` is a list of `{id, round_no, user_input, ai_output}`, so the preset can build whatever structure it wants from them.
 
-- `user_input` ends with a `<instruction>` block when the user adds a temporary instruction. It is plot guidance for that one request: never saved, and absent from history, summaries and the world engine. The composer clears it after each confirmed round unless the user turns on keep, which holds it for later rounds in the same chat.
+- `user_input` ends with a `<instruction>` block when the user adds a temporary instruction with writing in its scope. It is plot guidance for that one request: never saved, and absent from history and summaries; main roles in its scope get it at archiving (see World engine). The composer clears it and its scope after each confirmed round unless the user turns on keep, which holds both as they were at confirmation for later rounds in the same chat.
 - The preset decides roles, message layout, whether to send First Message, and which stored tags to resend. The stored AI output keeps all its tags.
 - A custom `<think>` tag is ordinary text, unrelated to a model's native thinking output.
 - Example: `backend/modules/presets/examples/google_tool.js` — forces a `game_content(content)` tool call to carry the output, requires `<content>` and a report tag, and includes First Message until `memory` is non-empty.

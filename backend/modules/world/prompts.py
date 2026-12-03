@@ -74,7 +74,7 @@ ROLE_SYSTEM = """<role>
 
 <principles>
 - 按自己的性格、处境、目的和情绪行事。
-- 变量按 <reference> 与 <update_rules> 更新，依据只有你本回合的经历。
+- 变量按 <reference> 与 <update_rules> 更新，依据只有你本回合的经历。{{directive_principle}}
 </principles>
 
 <perspective>
@@ -85,6 +85,14 @@ ROLE_SYSTEM = """<role>
 {{output_format}}
 不使用 Markdown 代码围栏。
 </output_format>"""
+
+# Picked by code when the user's temporary instruction reaches this role: a principle and the instruction itself.
+ROLE_DIRECTIVE_PRINCIPLE = """
+- <directive> 是本回合必然成立的事，优先于其他原则；按你的性格让它自然发生。"""
+
+ROLE_DIRECTIVE = """<directive>
+{{text}}
+</directive>"""
 
 # Fragments of the role's output format, picked by code from its plan, in this order.
 ROLE_ACTION = """<Action>
@@ -120,7 +128,7 @@ ROLE_PROMPT = """<world_entries>
 </role_state>
 
 <time_span>{{time_span}}</time_span>
-{{round}}
+{{round}}{{directive}}
 <instruction>
 以{{name}}的身份度过本回合，按 <output_format> 输出。
 </instruction>"""
@@ -138,7 +146,7 @@ ARBITER_SYSTEM = """<role>
 <principles>
 - 主时空是事实，以 <round> 和 <world_state> 为准，不修改。
 - 只修正冲突的角色，改动越少越好；没有冲突的内容不动。
-- 不新增情节。
+- 不新增情节。{{directive_principle}}
 </principles>
 
 <output_format>
@@ -147,6 +155,14 @@ ARBITER_SYSTEM = """<role>
 最后在 <Actions> 中输出改写后的行动，JSON 对象 {"角色名": "改写后的行动"}，只含需要改写的角色；没有则为 {}。
 不使用 Markdown 代码围栏。
 </output_format>"""
+
+# Picked by code when the user's temporary instruction reached some roles.
+ARBITER_DIRECTIVE_PRINCIPLE = """
+- <directive> 涉及的角色，指令要求的结果尽量保留：冲突时优先修改其他角色；与主时空矛盾时仍以主时空为准。"""
+
+ARBITER_DIRECTIVE = """<directive roles="{{roles}}">
+{{text}}
+</directive>"""
 
 ARBITER_PROMPT = """<round>
 {{round}}
@@ -161,7 +177,7 @@ ARBITER_PROMPT = """<round>
 <roles>
 {{roles}}
 </roles>
-
+{{directive}}
 <instruction>
 检查 <roles> 与主时空之间、角色彼此之间是否冲突，按 <output_format> 输出。
 </instruction>"""

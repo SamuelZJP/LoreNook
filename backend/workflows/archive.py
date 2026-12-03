@@ -18,7 +18,7 @@ from backend.workflows.episode_decision import run_episode_decision
 from backend.workflows.episode_summary import run_episode_summary
 from backend.workflows.role_episode import run_role_episode
 from backend.workflows.round_summary import run_round_summary
-from backend.workflows.world_update import run_arbitration, run_role_update, run_world_update
+from backend.workflows.world_update import run_arbitration, run_role_update, run_world_update, save_directive
 
 STEP_ERRORS = (ConflictError, NotFoundError, StateSchemaError, StateScriptError, StateUpdateError,
                DefinitionTemplateError, RoundSummaryError,
@@ -83,6 +83,8 @@ def confirm_archive(database: Database, client: ModelClient, chat_id: str, confi
             raise ConflictError("聊天缺少初始或上一回合状态")
         record = repository.create_round(chat_id, confirmation.user_input, confirmation.ai_output)
         round_id = record.id
+        save_directive(repository, round_id, repository.get(Character, character_id).roles,
+                       confirmation.instruction, confirmation.instruction_roles)
     return _run_remaining(database, client, chat_id, round_id, "world_update", validator=validator,
                           round_recent_summaries=round_recent_summaries)
 

@@ -4,12 +4,30 @@ import { Send, RefreshCw, Loader2, StickyNote, Pin } from 'lucide-vue-next'
 import type { RoundFlow } from '@/composables/roundFlow'
 import { prefs } from '@/lib/prefs'
 
-const props = defineProps<{ flow: RoundFlow; canWrite: boolean; blockReason?: string | null }>()
+const props = defineProps<{ flow: RoundFlow; roles: string[]; canWrite: boolean; blockReason?: string | null }>()
 const area = ref<HTMLTextAreaElement>()
 const input = props.flow.input
 const instruction = props.flow.instruction
 const keepInstruction = props.flow.keepInstruction
+const instructionWriting = props.flow.instructionWriting
+const instructionRoles = props.flow.instructionRoles
 const instructionOpen = ref(false)
+
+// Scope of the instruction: writing and any main roles. A card without roles has only writing.
+watch(() => props.roles, (roles) => {
+  instructionRoles.value = instructionRoles.value.filter((name) => roles.includes(name))
+}, { immediate: true })
+function toggleRole(name: string) {
+  const chosen = instructionRoles.value
+  instructionRoles.value = chosen.includes(name) ? chosen.filter((item) => item !== name) : [...chosen, name]
+}
+const targets = computed(() => [
+  ...(instructionWriting.value ? ['写作'] : []),
+  ...props.roles.filter((name) => instructionRoles.value.includes(name)),
+].join('、') || '无')
+const instructionPlaceholder = computed(() => keepInstruction.value
+  ? `临时指令：想要的剧情走向。作用于：${targets.value}；不保存；已保持，归档后不清除`
+  : `临时指令：这一回合想要的剧情走向。作用于：${targets.value}；不保存，归档后清除`)
 
 const phase = computed(() => props.flow.phase.value)
 const locked = computed(() => !props.canWrite || ['preparing', 'generating', 'archiving', 'checking', 'incomplete'].includes(phase.value))
@@ -108,13 +126,23 @@ const placeholder = computed(() => {
       @dblclick="resetHeight"
     />
     <div v-if="instructionOpen" class="row-instruction">
-      <textarea
-        v-model="instruction" class="instruction" rows="2" aria-label="临时指令"
-        :placeholder="keepInstruction
-          ? '临时指令：想要的剧情走向。只发给写作模型，不保存；已保持，归档后不清除'
-          : '临时指令：这一回合想要的剧情走向。只发给写作模型，不保存，归档后清除'"
-        :disabled="locked" @keydown="onKey"
-      />
+      <div class="instruction-body">
+        <textarea
+          v-model="instruction" class="instruction" rows="2" aria-label="临时指令"
+          :placeholder="instructionPlaceholder" :disabled="locked" @keydown="onKey"
+        />
+        <div v-if="roles.length" class="scope" role="group" aria-label="临时指令范围">
+          <button
+            class="chip" :class="{ on: instructionWriting }" type="button" :disabled="locked"
+            title="写作：随每次生成发送" :aria-pressed="instructionWriting" @click="instructionWriting = !instructionWriting"
+          >写作</button>
+          <button
+            v-for="name in roles" :key="name" class="chip" :class="{ on: instructionRoles.includes(name) }"
+            type="button" :disabled="locked" :title="`${name}：随确认发送`"
+            :aria-pressed="instructionRoles.includes(name)" @click="toggleRole(name)"
+          >{{ name }}</button>
+        </div>
+      </div>
       <button
         class="btn ghost keep" :class="{ on: keepInstruction }" type="button"
         :title="keepInstruction ? '保持临时指令：开（归档后不清除）' : '保持临时指令：关（归档后清除）'"
@@ -158,8 +186,16 @@ const placeholder = computed(() => {
 }
 .row-main { display: flex; gap: var(--space-2); align-items: flex-end; }
 .row-instruction { display: flex; gap: var(--space-2); align-items: flex-start; }
+.instruction-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1-5); }
+.scope { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.chip {
+  border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-muted);
+  font: inherit; font-size: var(--text-xs); line-height: 1.4; padding: var(--space-0-5) var(--space-2); cursor: pointer;
+}
+.chip.on { border-color: var(--accent); color: var(--accent); }
+.chip:disabled { opacity: 0.6; cursor: default; }
 .instruction {
-  flex: 1; min-width: 0; border: 1px dashed var(--border); border-radius: var(--radius-s); background: transparent; color: var(--text);
+  min-width: 0; border: 1px dashed var(--border); border-radius: var(--radius-s); background: transparent; color: var(--text);
   resize: vertical; font: inherit; font-size: var(--text-sm); line-height: 1.5; max-height: 25vh; padding: var(--space-1-5) var(--space-2); outline: none;
 }
 .instruction:focus { border-color: var(--accent); }

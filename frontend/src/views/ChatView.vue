@@ -317,7 +317,10 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             {{ readiness }}，暂时无法生成。
             <button class="btn small" type="button" @click="togglePanel('settings')">打开聊天设置</button>
           </div>
-          <ComposerBar :flow="flow" :can-write="!readiness && !!chat.data.value" :block-reason="readiness" />
+          <ComposerBar
+            :flow="flow" :roles="chat.data.value?.character.roles ?? []"
+            :can-write="!readiness && !!chat.data.value" :block-reason="readiness"
+          />
         </div>
       </div>
     </section>

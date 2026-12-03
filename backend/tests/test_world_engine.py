@@ -21,7 +21,7 @@ from backend.repository.queries import Repository
 from backend.schemas.archive import ArchiveConfirm
 from backend.schemas.episode_summary import RoleEpisodeUnit
 from backend.schemas.memory import ActionMemory, ArchivedRound, EpisodeMemory, MemoryLayout, MemorySegment
-from backend.shared.errors import ArchiveExecutionError
+from backend.shared.errors import ArchiveExecutionError, ConflictError
 from backend.shared.summary_header import dates_header, span_header
 from backend.tests.state_fixtures import WORLD
 from backend.tests.test_catalog_api import run_api
@@ -214,11 +214,12 @@ def engine_handler(prompts, *, fail_role=None, new_day=False):
     return handler
 
 
-def confirm(database, chat_id, handler, previous=None):
+def confirm(database, chat_id, handler, previous=None, **instruction):
     client = ModelClient(transport=httpx.MockTransport(handler))
     try:
         return confirm_archive(database, client, chat_id, ArchiveConfirm(
-            user_input="你好", ai_output="<content>甲在教室里和用户说话。</content>", based_on_round_id=previous))
+            user_input="你好", ai_output="<content>甲在教室里和用户说话。</content>", based_on_round_id=previous,
+            **instruction))
     finally:
         client.close()
 
@@ -260,8 +261,53 @@ def test_round_runs_world_then_isolated_roles_then_arbiter(database, world_chat)
     assert "{{" not in system and "<principles>" in system and "<principles>" not in world
     assert "<recent_memories>\n（无）" in world and "<roles>甲、乙</roles>" in world and "在场" in world
     assert world.index("<state>") < world.index("<round>") < world.index("<instruction>")
+    # Without a temporary instruction no model hears of one.
+    assert not any("<directive" in text for texts in prompts.values() for text in texts)
     with database.read() as session:
         assert Repository(session).archive_parts(progress.round.id) == {}
+
+
+def test_instruction_reaches_its_roles_and_the_arbiter_across_a_retry(database, world_chat):
+    chat_id, _ = world_chat
+    prompts = {}
+    handler = engine_handler(prompts, fail_role="乙")
+    with pytest.raises(ArchiveExecutionError) as caught:
+        confirm(database, chat_id, handler, instruction=" 乙去图书馆 ", instruction_roles=["乙"])
+    round_id = caught.value.progress.round.id
+    with database.read() as session:
+        assert set(Repository(session).archive_parts(round_id)) == {"world", "甲", "_directive"}
+    client = ModelClient(transport=httpx.MockTransport(handler))
+    try:
+        assert retry_archive(database, client, chat_id, round_id, "role_update").round.archive_step == "complete"
+    finally:
+        client.close()
+    # The role in scope: the principle in its system prompt, the instruction after the time span, before the task.
+    role, role_system = prompts["乙"][1], prompts["乙_system"][1]
+    assert "<directive> 是本回合必然成立的事" in role_system and "{{" not in role_system
+    assert role.index("<time_span>") < role.index("<directive>\n乙去图书馆\n</directive>") < role.index("<instruction>")
+    # Out of scope: the other role and the main timeline never see it; the arbiter sees it with its roles.
+    assert "<directive" not in prompts["甲"][0] + prompts["甲_system"][0] and "图书馆" not in prompts["world"][0]
+    arbiter, arbiter_system = prompts["arbiter"][0], prompts["arbiter_system"][0]
+    assert '</roles>\n\n<directive roles="乙">\n乙去图书馆\n</directive>\n\n<instruction>' in arbiter
+    assert "<directive> 涉及的角色" in arbiter_system and "{{" not in arbiter_system
+    with database.read() as session:
+        assert Repository(session).archive_parts(round_id) == {}
+
+
+@pytest.mark.parametrize("text, roles", [("乙去图书馆", []), ("  ", ["乙"])])
+def test_instruction_without_text_or_roles_reaches_no_engine_model(database, world_chat, text, roles):
+    prompts = {}
+    confirm(database, world_chat[0], engine_handler(prompts), instruction=text, instruction_roles=roles)
+    assert not any("<directive" in text for texts in prompts.values() for text in texts)
+
+
+def test_instruction_for_an_unknown_role_saves_nothing(database, world_chat):
+    calls = []
+    with pytest.raises(ConflictError, match="丙"):
+        confirm(database, world_chat[0], lambda request: calls.append(request),
+                instruction="丙出场", instruction_roles=["乙", "丙"])
+    with database.read() as session:
+        assert calls == [] and Repository(session).latest_round(world_chat[0]) is None
 
 
 def test_failed_role_is_retried_alone(database, world_chat):

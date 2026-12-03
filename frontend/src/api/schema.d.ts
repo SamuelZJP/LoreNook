@@ -1804,6 +1804,13 @@ export interface components {
             ai_output: string;
             /** Based On Round Id */
             based_on_round_id: string | null;
+            /**
+             * Instruction
+             * @default
+             */
+            instruction: string;
+            /** Instruction Roles */
+            instruction_roles?: string[];
         };
         /** ArchiveProgress */
         ArchiveProgress: {

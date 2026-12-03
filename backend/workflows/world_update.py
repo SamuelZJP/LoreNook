@@ -3,7 +3,8 @@ and each absent role's action, together.
 
 Each step reads its context, calls models outside any transaction and commits its result. A world card
 without roles saves its state right after the main timeline. Role results are kept one by one, so a retry
-only asks the roles that failed.
+only asks the roles that failed. A temporary instruction sent with the confirmation waits among the round's
+parts until the state is saved.
 """
 
 from backend.llm.client import ModelClient
@@ -20,7 +21,7 @@ from backend.repository.database import Database
 from backend.repository.models import Character, Round, UserIdentity
 from backend.repository.queries import Repository
 from backend.schemas.world import (
-    ArbiterContext, ArbiterStepContext, EngineNames, EngineStepResult, FinalChecks, RoleContext, RoleResult, RoundText,
+    ArbiterContext, ArbiterStepContext, Directive, EngineNames, EngineStepResult, FinalChecks, RoleContext, RoleResult, RoundText,
     WorldContext, WorldStepContext,
 )
 from backend.shared.content import extract_content
@@ -31,6 +32,8 @@ from backend.shared.errors import (
 from backend.workflows.archive_step import run_archive_step, run_each
 
 WORLD = "world"
+# Its own part, named so it cannot be a role: role names are state keys, and those starting with _ are system fields.
+DIRECTIVE = "_directive"
 FAILURES = (StateSchemaError, StateScriptError, StateUpdateError, DefinitionTemplateError)
 CHANGED = "状态更新期间输入已变化，请重新执行当前步骤"
 RECENT_SUMMARIES = 3
@@ -60,6 +63,10 @@ class _Round:
     def text(self) -> RoundText:
         return RoundText(user_name=self.identity.name, user_input=self.record.user_input,
                          content=extract_content(self.record.ai_output))
+
+    def directive(self) -> Directive | None:
+        content = self.parts.get(DIRECTIVE)
+        return Directive.model_validate(content) if content is not None else None
 
     def world_definitions(self):
         return [item for item in self.definitions if item.role is None]
@@ -114,19 +121,31 @@ def _role_context(repository: Repository, chat_id: str, round_id: str, name: str
         raise ConflictError("缺少主时空更新结果")
     names = current.names.model_dump()
     rules = current.character.role_rules.get(name, {})
+    directive = current.directive()
     return RoleContext(
         chat_id=chat_id, round_id=round_id, turn=plan_role(name, current.previous, state), state=state,
         definitions=[item for item in current.definitions if item.role in (None, name)],
         reference=substitute_names(rules.get("reference", ""), **names),
         update_rules=substitute_names(rules.get("update_rules", ""), **names),
         memory=MemoryService(repository).role(chat_id, name), round=current.text(),
-        names=current.names, connection=current.models.for_purpose("role"),
+        directive=directive.text if directive is not None and name in directive.roles else "", names=current.names, connection=current.models.for_purpose("role"),
     )
 
 
 def _pending_roles(repository: Repository, chat_id: str, round_id: str) -> list[str]:
     current = _Round(repository, chat_id, round_id, "role_update")
     return [name for name in current.roles if name not in current.parts]
+
+
+def save_directive(repository: ArchiveRepository, round_id: str, roles: list[str], text: str,
+                   chosen: list[str]) -> None:
+    """Keep the confirmation's temporary instruction for the engine, if it reaches any role. Raises ConflictError."""
+    unknown = sorted(set(chosen) - set(roles))
+    if unknown:
+        raise ConflictError(f"临时指令的角色不在世界卡中：{'、'.join(unknown)}")
+    if text.strip() and chosen:
+        directive = Directive(text=text.strip(), roles=[name for name in roles if name in chosen])
+        repository.save_part(round_id, "world_update", DIRECTIVE, directive.model_dump())
 
 
 @recorded_workflow("role_update")
@@ -167,7 +186,8 @@ def _arbiter_context(repository: Repository, chat_id: str, round_id: str) -> Arb
             actions[name] = result.action
     return ArbiterStepContext(arbiter=ArbiterContext(
         chat_id=chat_id, round_id=round_id, round=current.text(), previous=current.previous, candidate=candidate,
-        actions=actions, span=span_header(current.previous, world), roles=current.roles, names=current.names,
+        actions=actions, span=span_header(current.previous, world), roles=current.roles,
+        directive=current.directive(), names=current.names,
         connection=current.models.for_purpose("arbiter"),
     ), checks=current.checks())
 
