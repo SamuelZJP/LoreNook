@@ -32,3 +32,13 @@ def with_roles(state: dict, roles: list[str]) -> dict:
 
 def present(state: dict, name: str) -> bool:
     return is_present(state.get("世界"), name)
+
+
+def seen_by(state: dict, name: str) -> dict:
+    """The state a role's entries are rendered against for the engine: a role is always present to itself, so
+    entries trimmed for writing while it is absent stay whole for the role and the arbiter."""
+    result = deepcopy(state)
+    world = result.get("世界")
+    if isinstance(world, dict) and isinstance(world.get(PRESENT), dict):
+        world[PRESENT][name] = True
+    return result

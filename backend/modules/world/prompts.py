@@ -143,6 +143,7 @@ ARBITER_SYSTEM = """<role>
 <principles>
 - 主时空是事实，以 <round> 和 <world_state> 为准，不修改。
 - 只修正冲突的角色，改动越少越好；没有冲突的内容不动。
+- 修正须符合该角色的 <role_identity>；变量含义见 <reference>。
 - 不新增情节。
 </principles>
 

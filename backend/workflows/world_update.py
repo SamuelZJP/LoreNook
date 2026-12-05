@@ -187,6 +187,9 @@ def _arbiter_context(repository: Repository, chat_id: str, round_id: str) -> Arb
     return ArbiterStepContext(arbiter=ArbiterContext(
         chat_id=chat_id, round_id=round_id, round=current.text(), previous=current.previous, candidate=candidate,
         actions=actions, span=span_header(current.previous, world), roles=current.roles,
+        definitions=[item for item in current.definitions if item.role in current.roles],
+        references={name: substitute_names(current.character.role_rules.get(name, {}).get("reference", ""),
+                                           **current.names.model_dump()) for name in current.roles},
         directive=current.directive(), names=current.names,
         connection=current.models.for_purpose("arbiter"),
     ), checks=current.checks())

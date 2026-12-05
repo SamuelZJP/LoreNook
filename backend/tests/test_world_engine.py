@@ -152,9 +152,12 @@ def world_chat(database, chat):
         character = repo.get(Character, character_id)
         character.roles = ROLES
         character.role_rules = {"甲": {"reference": "甲的变量说明", "update_rules": "甲的更新规则"}}
-        repo.add(Definition(character_id=character_id, content="世界公共词条"))
+        repo.add(Definition(character_id=character_id, has_template=True,
+                            content="世界公共词条{% if state['世界']['在场']['乙'] %}·乙在{% endif %}"))
         repo.add(Definition(character_id=character_id, content="甲的秘密", role="甲"))
-        repo.add(Definition(character_id=character_id, content="乙的秘密", role="乙"))
+        # Trimmed for writing while 乙 is absent; 乙 is always present to itself.
+        repo.add(Definition(character_id=character_id, role="乙", has_template=True,
+                            content="{% if state['世界']['在场']['乙'] %}乙的秘密{% else %}乙不在{% endif %}"))
         repo.latest_state(character_id).content = state(present={"甲": True, "乙": False}, 甲={"服装": "校服"}, 乙={})
         model = repo.add(ModelConfig(chat_id=chat_id, name="引擎", api_type="google_generate_content",
                                      base_url="https://provider.test/v1beta", model="test"))
@@ -240,8 +243,10 @@ def test_round_runs_world_then_isolated_roles_then_arbiter(database, world_chat)
     assert actions == [("乙", "2026-10-19 08:00—2026-10-20 09:00\n在家写作业")]
     # Each role sees the world and only its own entries and rules; only the present role sees the plot.
     first, second = prompts["甲"][0], prompts["乙"][0]
-    assert "世界公共词条" in first and "甲的秘密" in first and "乙的秘密" not in first
-    assert "乙的秘密" in second and "甲的秘密" not in second
+    # Entries are rendered with the role present to itself, though 乙 is absent from the main timeline.
+    assert "世界公共词条\n" in first and "甲的秘密" in first and "乙的秘密" not in first
+    assert "世界公共词条·乙在" in second and "乙的秘密" in second and "乙不在" not in second
+    assert "甲的秘密" not in second
     assert "<reference>\n甲的变量说明\n</reference>" in first and "<reference>\n（无）\n</reference>" in second
     assert "甲在教室里和用户说话" in first and "甲在教室里和用户说话" not in second
     assert "<time_span>2026-10-19 08:00—2026-10-20 09:00</time_span>" in first
@@ -253,7 +258,12 @@ def test_round_runs_world_then_isolated_roles_then_arbiter(database, world_chat)
     assert "{{" not in arbiter_system and "<conflicts>" in arbiter_system
     assert "<time_span>2026-10-19 08:00—2026-10-20 09:00</time_span>" in arbiter
     assert '<role name="乙" present="false">' in arbiter and "<action>\n乙写作业\n</action>" in arbiter
-    assert '<role name="甲" present="true">\n<state>' in arbiter and "甲的秘密" not in arbiter
+    # Each role's block carries its own entries, as the role sees them, and its reference; world entries stay out.
+    assert ('<role name="甲" present="true">\n<role_identity>\n甲的秘密\n</role_identity>\n'
+            "<reference>\n甲的变量说明\n</reference>\n<state>") in arbiter
+    assert ('<role name="乙" present="false">\n<role_identity>\n乙的秘密\n</role_identity>\n'
+            "<reference>\n（无）\n</reference>\n<state>") in arbiter
+    assert "世界公共词条" not in arbiter and "<role_identity>" in arbiter_system
     world_state = arbiter[arbiter.index("<world_state>"):arbiter.index("</world_state>")]
     assert "服装" not in world_state and "在场" in world_state
     # The main timeline: rules in the system prompt with the user's name, material then the task.

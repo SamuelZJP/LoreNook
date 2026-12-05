@@ -18,7 +18,7 @@ from backend.modules.state.script import run_state_script
 from backend.modules.state.world import validate_world
 from backend.modules.world import parse
 from backend.modules.world.apply import apply_role
-from backend.modules.world.contract import present, with_roles
+from backend.modules.world.contract import present, seen_by, with_roles
 from backend.modules.world.prompts import (
     ARBITER_PROMPT, ARBITER_SYSTEM, ROLE_ACTION, ROLE_PATCH, ROLE_PLAN, ROLE_PROMPT, ROLE_SYSTEM, WORLD_PROMPT,
     WORLD_SYSTEM, render,
@@ -108,9 +108,10 @@ def update_role(context: RoleContext, client: ModelClient) -> RoleResult:
     fragments = [*([] if turn.present else [ROLE_ACTION]), ROLE_PATCH]
     output_format = "\n".join(render(item, name=turn.name, user=names.user_name) for item in fragments)
     system = render(ROLE_SYSTEM, name=turn.name, user=names.user_name, output_format=output_format)
+    view = seen_by(context.state, turn.name)
     prompt = render(
-        ROLE_PROMPT, name=turn.name, world_entries=entries(shared, context.state, names),
-        role_entries=entries(own, context.state, names), reference=context.reference or NOTHING,
+        ROLE_PROMPT, name=turn.name, world_entries=entries(shared, view, names),
+        role_entries=entries(own, view, names), reference=context.reference or NOTHING,
         update_rules=context.update_rules or NOTHING, memory=context.memory or NOTHING,
         role_state=_yaml(context.state[turn.name]), time_span=turn.span,
         round=f"\n<round>\n{scene(context.round)}\n</round>\n" if turn.present else "",
@@ -126,22 +127,30 @@ def _arbiter_reader(text: str) -> tuple[list, dict[str, str]]:
     return parse.json_array(found["JSONPatch"], "JSONPatch"), parse.rewrites(found["Actions"])
 
 
-def _role_block(name: str, field, action: str | None, present: bool, plan: str) -> str:
-    parts = [f"<state>\n{_yaml(field)}\n</state>", *([f"<action>\n{action}\n</action>"] if action is not None else []),
+def _role_block(name: str, identity: str, reference: str, field, action: str | None, present: bool,
+                plan: str) -> str:
+    parts = [f"<role_identity>\n{identity}\n</role_identity>", f"<reference>\n{reference}\n</reference>",
+             f"<state>\n{_yaml(field)}\n</state>", *([f"<action>\n{action}\n</action>"] if action is not None else []),
              *([render(ROLE_PLAN, text=plan)] if plan else [])]
     return f'<role name="{name}" present="{str(present).lower()}">\n' + "\n".join(parts) + "\n</role>"
 
 
 def arbitrate(context: ArbiterContext, client: ModelClient) -> Arbitration:
     """Resolve conflicts with the main timeline and between roles, inside the roles only: their objects, and
-    the actions of absent roles."""
+    the actions of absent roles. Each role's entries are rendered as that role sees them."""
     candidate, roles, directive = context.candidate, context.roles, context.directive
     plans = {name: directive.text for name in directive.roles} if directive else {}
+
+    def block(name: str) -> str:
+        own = [item for item in context.definitions if item.role == name]
+        return _role_block(name, entries(own, seen_by(candidate, name), context.names),
+                           context.references.get(name) or NOTHING, candidate[name], context.actions.get(name),
+                           present(candidate, name), plans.get(name, ""))
+
     prompt = render(
         ARBITER_PROMPT, round=scene(context.round), time_span=context.span,
         world_state=_yaml({key: value for key, value in candidate.items() if key not in roles}),
-        roles="\n".join(_role_block(name, candidate[name], context.actions.get(name), present(candidate, name),
-                                     plans.get(name, "")) for name in roles),
+        roles="\n".join(block(name) for name in roles),
     )
     system = render(ARBITER_SYSTEM, user=context.names.user_name)
     operations, rewrites = _answer(client, context.connection, system, prompt, _arbiter_reader)

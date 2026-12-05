@@ -87,6 +87,9 @@ class ArbiterContext(Contract):
     actions: dict[str, str]
     span: str
     roles: list[str]
+    # The roles' own entries, and each role's reference for its variables.
+    definitions: list[DefinitionRead] = Field(default_factory=list)
+    references: dict[str, str] = Field(default_factory=dict)
     directive: Directive | None = None
     names: EngineNames
     connection: ModelConnection
