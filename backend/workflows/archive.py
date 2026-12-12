@@ -1,7 +1,9 @@
-"""Persist confirmation once, then execute only the remaining archive steps."""
+"""Persist confirmation once, then execute only the remaining archive steps. The latest completed round can be
+archived again, all of it; what it saved stays unless the new archive completes."""
 
 from backend.llm.client import ModelClient
 from backend.modules.state.schema import StateValidator, validate_state
+from backend.modules.world.contract import directive
 from backend.repository.archive import ArchiveRepository
 from backend.repository.database import Database
 from backend.repository.models import Character, Chat, Round, UserIdentity
@@ -18,7 +20,7 @@ from backend.workflows.episode_decision import run_episode_decision
 from backend.workflows.episode_summary import run_episode_summary
 from backend.workflows.role_episode import run_role_episode
 from backend.workflows.round_summary import run_round_summary
-from backend.workflows.world_update import run_arbitration, run_role_update, run_world_update, save_directive
+from backend.workflows.world_update import run_arbitration, run_role_update, run_world_update
 
 STEP_ERRORS = (ConflictError, NotFoundError, StateSchemaError, StateScriptError, StateUpdateError,
                DefinitionTemplateError, RoundSummaryError,
@@ -81,10 +83,9 @@ def confirm_archive(database: Database, client: ModelClient, chat_id: str, confi
         repository.owner_id(chat_id, UserIdentity)
         if repository.latest_state(character_id) is None:
             raise ConflictError("聊天缺少初始或上一回合状态")
-        record = repository.create_round(chat_id, confirmation.user_input, confirmation.ai_output)
-        round_id = record.id
-        save_directive(repository, round_id, repository.get(Character, character_id).roles,
-                       confirmation.instruction, confirmation.instruction_roles)
+        instruction = directive(repository.get(Character, character_id).roles, confirmation.instruction,
+                                confirmation.instruction_roles)
+        round_id = repository.create_round(chat_id, confirmation.user_input, confirmation.ai_output, instruction).id
     return _run_remaining(database, client, chat_id, round_id, "world_update", validator=validator,
                           round_recent_summaries=round_recent_summaries)
 
@@ -102,3 +103,26 @@ def retry_archive(database: Database, client: ModelClient, chat_id: str, round_i
             raise ConflictError("归档步骤已变化，请读取当前归档进度")
     return _run_remaining(database, client, chat_id, round_id, expected_step, validator=validator,
                           round_recent_summaries=round_recent_summaries)
+
+
+def redo_archive(database: Database, client: ModelClient, chat_id: str, round_id: str, *,
+                 validator: StateValidator = validate_state, round_recent_summaries: int = 3) -> ArchiveProgress:
+    """Archive the latest completed round again from the world engine. If a step fails, the round gets back what
+    it had saved and is complete again; the error still reaches the user."""
+    with database.transaction() as session:
+        repository = ArchiveRepository(session)
+        repository.get(Chat, chat_id)
+        latest = repository.latest_round_header(chat_id)
+        if latest is None or latest.id != round_id or latest.archive_step != "complete":
+            raise ConflictError("只能重新归档已完成的最新回合")
+        saved = repository.archived_results(round_id)
+        repository.reopen(round_id)
+    try:
+        return _run_remaining(database, client, chat_id, round_id, "world_update", validator=validator,
+                              round_recent_summaries=round_recent_summaries)
+    except ArchiveExecutionError as failure:
+        with database.transaction() as session:
+            repository = ArchiveRepository(session)
+            repository.restore(round_id, saved)
+            progress = read_progress(repository, chat_id, round_id)
+        raise ArchiveExecutionError(failure.cause, progress) from failure.cause

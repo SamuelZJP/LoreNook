@@ -4,7 +4,7 @@ from backend.api.dependencies import DatabaseDependency, ModelClientDependency
 from backend.repository.models import Chat
 from backend.repository.queries import Repository
 from backend.schemas.archive import ArchiveConfirm, ArchiveProgress, ArchiveRetry, RoundRead
-from backend.workflows.archive import confirm_archive, read_progress, retry_archive
+from backend.workflows.archive import confirm_archive, read_progress, redo_archive, retry_archive
 
 router = APIRouter(prefix="/api/chats/{chat_id}", tags=["archive"])
 
@@ -40,6 +40,11 @@ def latest(chat_id: str, database: DatabaseDependency):
 def retry(chat_id: str, round_id: str, payload: ArchiveRetry, request: Request,
           database: DatabaseDependency, client: ModelClientDependency):
     return _notify(request, retry_archive(database, client, chat_id, round_id, payload.expected_step, **_options(request)))
+
+
+@router.post("/rounds/{round_id}/archive/redo", response_model=ArchiveProgress)
+def redo(chat_id: str, round_id: str, request: Request, database: DatabaseDependency, client: ModelClientDependency):
+    return _notify(request, redo_archive(database, client, chat_id, round_id, **_options(request)))
 
 
 @router.get("/rounds", response_model=list[RoundRead])

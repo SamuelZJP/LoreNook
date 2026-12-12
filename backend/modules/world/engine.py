@@ -1,7 +1,8 @@
-"""One call of each engine model: prompt from decided data, the model, then parse and apply.
+"""One call of each engine model: prompt from decided data, the model, then read and accept its answer.
 
-Every structural problem in an answer fails the step with StateUpdateError. There is no "unchanged" rule:
-a role asleep or a quiet world is a valid result.
+An answer counts only once it is read, applied and checked, all within the model call, so any problem is
+retried like a failed call. Every structural problem fails the step with StateUpdateError. Nothing need change
+except the main timeline's time: a role asleep or a quiet world is a valid result.
 """
 
 from collections.abc import Callable
@@ -18,7 +19,7 @@ from backend.modules.state.script import run_state_script
 from backend.modules.state.world import validate_world
 from backend.modules.world import parse
 from backend.modules.world.apply import apply_role
-from backend.modules.world.contract import present, seen_by, with_roles
+from backend.modules.world.contract import moved_on, present, seen_by, with_roles
 from backend.modules.world.prompts import (
     ARBITER_PROMPT, ARBITER_SYSTEM, ROLE_ACTION, ROLE_PATCH, ROLE_PLAN, ROLE_PROMPT, ROLE_SYSTEM, WORLD_PROMPT,
     WORLD_SYSTEM, render,
@@ -32,6 +33,8 @@ from backend.schemas.world import (
 from backend.shared.errors import StateUpdateError
 
 NOTHING = "（无）"
+# The checks a state saved for the round must also pass, added by the step that saves it.
+Accept = Callable[[dict], dict]
 
 
 def _yaml(value) -> str:
@@ -50,14 +53,16 @@ def scene(round: RoundText) -> str:
 
 
 def _answer(client: ModelClient, connection: ModelConnection, system: str, prompt: str,
-            read: Callable[[str], object]):
+            read: Callable[[str], object], accept: Callable[[object], object]):
+    """`read` parses the answer's text; `accept` applies and checks what it read, raising its own errors."""
     def checked(response: dict):
         try:
-            return read(response_text(connection.api_type, response))
+            parsed = read(response_text(connection.api_type, response))
         except (KeyError, TypeError, RecursionError):
             raise StateUpdateError("模型响应必须是正常完成的单个候选") from None
         except ValueError as error:
             raise StateUpdateError(f"模型响应无效：{error}" if str(error) else "模型响应必须是正常完成的单个候选") from None
+        return accept(parsed)
 
     return client.ask(connection, text_request(connection.api_type, system, prompt), checked)
 
@@ -66,15 +71,20 @@ def _patch(text: str) -> list:
     return parse.json_array(parse.sections(text, ["JSONPatch"])["JSONPatch"], "JSONPatch")
 
 
-def _contract(state: dict, roles: list[str]) -> dict:
+def _contract(state: dict, roles: list[str], previous: dict | None = None) -> dict:
+    """The world and role contracts; with `previous`, also the main timeline's: its time moved on."""
     try:
-        return with_roles(validate_world(state), roles)
+        state = with_roles(validate_world(state), roles)
+        if previous is not None:
+            moved_on(previous, state)
+        return state
     except ValueError as error:
         raise StateUpdateError(f"状态不符合世界约定：{error}") from None
 
 
-def update_world(context: WorldContext, client: ModelClient) -> tuple[dict, int]:
-    """The main timeline: everything outside the roles, and who is in it. Returns the state and skipped ops."""
+def update_world(context: WorldContext, client: ModelClient, accept: Accept | None = None) -> tuple[dict, int]:
+    """The main timeline: everything outside the roles, and who is in it. `accept` is given when its state is the
+    one saved for the round. Returns the state and skipped ops."""
     view = {key: value for key, value in context.state.items() if key not in context.roles}
     prompt = render(
         WORLD_PROMPT, world_entries=entries(context.world_definitions, context.state, context.names),
@@ -84,10 +94,14 @@ def update_world(context: WorldContext, client: ModelClient) -> tuple[dict, int]
         roles="、".join(context.roles) or NOTHING, round=scene(context.round),
     )
     system = render(WORLD_SYSTEM, user=context.names.user_name)
-    operations = _answer(client, context.connection, system, prompt, _patch)
-    kept, outside = within(operations, world_scope(context.roles))
-    state, skipped = apply_operations(context.state, kept)
-    return _contract(state, context.roles), outside + skipped
+
+    def accepted(operations: list) -> tuple[dict, int]:
+        kept, outside = within(operations, world_scope(context.roles))
+        state, skipped = apply_operations(context.state, kept)
+        state = _contract(state, context.roles, context.state)
+        return (accept(state) if accept else state), outside + skipped
+
+    return _answer(client, context.connection, system, prompt, _patch, accepted)
 
 
 def _role_reader(turn) -> Callable[[str], tuple]:
@@ -117,9 +131,13 @@ def update_role(context: RoleContext, client: ModelClient) -> RoleResult:
         round=f"\n<round>\n{scene(context.round)}\n</round>\n" if turn.present else "",
         plan=f"\n{render(ROLE_PLAN, text=context.plan)}\n" if context.plan else "",
     )
-    action, operations = _answer(client, context.connection, system, prompt, _role_reader(turn))
-    field, skipped = apply_role(context.state[turn.name], turn.name, operations)
-    return RoleResult(field=field, action=action, skipped_operations=skipped)
+
+    def accepted(answer: tuple) -> RoleResult:
+        action, operations = answer
+        field, skipped = apply_role(context.state[turn.name], turn.name, operations)
+        return RoleResult(field=field, action=action, skipped_operations=skipped)
+
+    return _answer(client, context.connection, system, prompt, _role_reader(turn), accepted)
 
 
 def _arbiter_reader(text: str) -> tuple[list, dict[str, str]]:
@@ -135,9 +153,10 @@ def _role_block(name: str, identity: str, reference: str, field, action: str | N
     return f'<role name="{name}" present="{str(present).lower()}">\n' + "\n".join(parts) + "\n</role>"
 
 
-def arbitrate(context: ArbiterContext, client: ModelClient) -> Arbitration:
+def arbitrate(context: ArbiterContext, client: ModelClient, accept: Accept) -> Arbitration:
     """Resolve conflicts with the main timeline and between roles, inside the roles only: their objects, and
-    the actions of absent roles. Each role's entries are rendered as that role sees them."""
+    the actions of absent roles. Each role's entries are rendered as that role sees them. Its state is the one
+    saved for the round, so `accept` always applies."""
     candidate, roles, directive = context.candidate, context.roles, context.directive
     plans = {name: directive.text for name in directive.roles} if directive else {}
 
@@ -153,13 +172,17 @@ def arbitrate(context: ArbiterContext, client: ModelClient) -> Arbitration:
         roles="\n".join(block(name) for name in roles),
     )
     system = render(ARBITER_SYSTEM, user=context.names.user_name)
-    operations, rewrites = _answer(client, context.connection, system, prompt, _arbiter_reader)
-    kept, outside = within(operations, roles_scope(roles))
-    state, skipped = apply_operations(candidate, kept)
-    # Only an action that exists can be rewritten; others are outside the arbiter's scope.
-    actions = {name: rewrites.get(name, text) for name, text in context.actions.items()}
-    return Arbitration(state=state, actions=actions,
-                       skipped=outside + skipped + len(set(rewrites) - set(context.actions)))
+
+    def accepted(answer: tuple) -> Arbitration:
+        operations, rewrites = answer
+        kept, outside = within(operations, roles_scope(roles))
+        state, skipped = apply_operations(candidate, kept)
+        # Only an action that exists can be rewritten; others are outside the arbiter's scope.
+        actions = {name: rewrites.get(name, text) for name, text in context.actions.items()}
+        return Arbitration(state=accept(state), actions=actions,
+                           skipped=outside + skipped + len(set(rewrites) - set(context.actions)))
+
+    return _answer(client, context.connection, system, prompt, _arbiter_reader, accepted)
 
 
 def finalize(state: dict, previous: dict, checks: FinalChecks, validator: StateValidator) -> dict:

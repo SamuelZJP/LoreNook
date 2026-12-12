@@ -1,9 +1,12 @@
 """The world card's roster in the state: every role has its own object, and `世界.在场` says who was in the
-main timeline. A role's object has no system fields; it belongs wholly to the role."""
+main timeline. A role's object has no system fields; it belongs wholly to the role. A temporary instruction
+reaches roles of the card only."""
 
 from copy import deepcopy
 
-from backend.modules.state.world import PRESENT, is_present
+from backend.modules.state.world import PRESENT, is_present, validate_world
+from backend.schemas.world import Directive
+from backend.shared.errors import ConflictError
 
 
 def with_roles(state: dict, roles: list[str]) -> dict:
@@ -28,6 +31,35 @@ def with_roles(state: dict, roles: list[str]) -> dict:
         if not isinstance(presence[name], bool):
             raise ValueError(f"世界.{PRESENT}.{name} 必须是布尔值")
     return result
+
+
+def _moment(state: dict) -> str:
+    world = state["世界"]
+    return f"{world['日期']} {world['时间']}"
+
+
+def moved_on(previous: dict, state: dict) -> None:
+    """The story always flows, by a minute at least: the main timeline's new time is later than the previous one.
+    `state` holds a valid `世界.日期` and `世界.时间`, so its text orders like the moment; a previous state without
+    them (legacy data) has no time to compare. Raises ValueError."""
+    try:
+        validate_world(previous)
+    except ValueError:
+        return
+    before, after = _moment(previous), _moment(state)
+    if after <= before:
+        raise ValueError(f"世界时间必须晚于上一状态（{before} → {after}）")
+
+
+def directive(roles: list[str], text: str, chosen: list[str]) -> Directive | None:
+    """A temporary instruction as the round keeps it: only when it reaches some role, its roles in the card's
+    order. Raises ConflictError for a name that is not a role of the card."""
+    unknown = sorted(set(chosen) - set(roles))
+    if unknown:
+        raise ConflictError(f"临时指令的角色不在世界卡中：{'、'.join(unknown)}")
+    if not text.strip() or not chosen:
+        return None
+    return Directive(text=text.strip(), roles=[name for name in roles if name in chosen])
 
 
 def present(state: dict, name: str) -> bool:

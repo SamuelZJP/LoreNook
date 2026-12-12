@@ -115,6 +115,8 @@ class RoundRow(TimestampedRow):
     round_no: Annotated[int, Field(ge=1)]
     user_input: str
     ai_output: str
+    instruction: str = ""
+    instruction_roles: list[str] = Field(default_factory=list)
     summary: Name | None = None
     archive_step: ArchiveStep = "world_update"
     archive_error: str | None = None

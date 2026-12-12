@@ -9,12 +9,12 @@ export type Phase =
   | 'preparing'     // running the step before writing
   | 'generating'    // waiting for a candidate
   | 'candidate'     // unsaved candidate awaiting confirmation
-  | 'archiving'     // confirmation or retry request in flight
+  | 'archiving'     // confirmation, retry or redo request in flight
   | 'checking'      // re-reading progress after an unknown outcome
   | 'incomplete'    // latest saved round has unfinished archive steps
 
 export interface FlowError {
-  action: 'prepare' | 'generate' | 'confirm' | 'retry' | 'check'
+  action: 'prepare' | 'generate' | 'confirm' | 'retry' | 'redo' | 'check'
   error: unknown
   note?: string
 }
@@ -46,8 +46,8 @@ const keepInstruction = ref(false)
 export function useRoundFlow(chatId: Ref<string>, writeStep?: WriteStep) {
   const qc = useQueryClient()
   const input = ref('')
-  /** Temporary instruction: never part of the saved round. Writing gets it with each generation when in scope;
-   * the main roles in scope get it with the confirmation, as it stands then. */
+  /** Temporary instruction. Writing gets it with each generation when in scope; the main roles in scope get it
+   * with the confirmation, as it stands then, and the round keeps it for the engine alone. */
   const instruction = ref('')
   const instructionWriting = ref(true)
   const instructionRoles = ref<string[]>([])
@@ -256,22 +256,34 @@ export function useRoundFlow(chatId: Ref<string>, writeStep?: WriteStep) {
     }
   }
 
-  async function retry() {
-    const round = latestRound.value
-    const step = unfinished.value
-    if (!round || !step || busy.value) return
+  /** Run archive steps of the saved latest round. */
+  async function runArchive(action: 'retry' | 'redo', send: () => Promise<ArchiveProgress>) {
     busy.value = 'archiving'
     startedAt.value = Date.now()
     error.value = null
     try {
-      applyProgress(await api.retryArchive(chatId.value, round.id, step))
+      applyProgress(await send())
     } catch (e) {
-      error.value = { action: 'retry', error: e }
+      error.value = { action, error: e }
       if (e instanceof ApiError && e.archive) applyProgress(e.archive)
       else await checkProgress()
     } finally {
       if (busy.value === 'archiving') busy.value = null
     }
+  }
+
+  async function retry() {
+    const round = latestRound.value
+    const step = unfinished.value
+    if (!round || !step || busy.value) return
+    await runArchive('retry', () => api.retryArchive(chatId.value, round.id, step))
+  }
+
+  /** Archive the latest completed round again, all of it. If it fails, the round keeps what it had. */
+  async function redo() {
+    const round = latestRound.value
+    if (!round || phase.value !== 'idle') return
+    await runArchive('redo', () => api.redoArchive(chatId.value, round.id))
   }
 
   async function checkProgress() {
@@ -295,7 +307,7 @@ export function useRoundFlow(chatId: Ref<string>, writeStep?: WriteStep) {
   return {
     input, instruction, instructionWriting, instructionRoles, writingInstruction, keepInstruction, usedInstruction, candidate, phase, error, elapsed, inputChanged, archive, latestRound, unfinished,
     draft, editing, edited, hasEdits, preparedLayout, prepareLabel: writeStep?.label ?? '',
-    generate, confirm, retry, discardCandidate, checkProgress, refreshAll,
+    generate, confirm, retry, redo, discardCandidate, checkProgress, refreshAll,
     startEdit, applyEdit, cancelEdit, revertEdit,
   }
 }

@@ -142,6 +142,8 @@ export const api = {
   archive: (chatId: string) => request<ArchiveProgress | null>(`/api/chats/${chatId}/archive`),
   retryArchive: (chatId: string, roundId: string, step: PendingStep) =>
     request<ArchiveProgress>(`/api/chats/${chatId}/rounds/${roundId}/archive/retry`, json('POST', { expected_step: step })),
+  redoArchive: (chatId: string, roundId: string) =>
+    request<ArchiveProgress>(`/api/chats/${chatId}/rounds/${roundId}/archive/redo`, { method: 'POST' }),
   rounds: (chatId: string) => request<RoundRead[]>(`/api/chats/${chatId}/rounds`),
 
   // Latest-result editing

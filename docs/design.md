@@ -52,12 +52,13 @@ world_update → role_update → arbitration → round_summary → episode_decis
 - A failed step records `archive_error` and stops. Retry resumes at that step; earlier results are kept, nothing is duplicated.
 - **The next round is blocked until the current archive is complete.**
 - After completion, only the latest round's summary, state and the episode it created can be edited from the chat UI. Edits don't trigger recomputation.
+- **Re-archive**: the latest completed round can be archived again, all of it, from the world engine, with the temporary instruction it was confirmed with. What it saved is set aside and put back if a step fails, so the round is complete again and the error is shown; a server restart mid-way loses it, and continuing finishes with new results.
 
 Archive modules are built-in Python, not presets. They read only the `<content>` body of the AI output; user input is supplied separately.
 
 ### World engine
 
-The writing model only performs the main timeline. The state is the world, and the engine moves it on. Each step keeps its result (`archive_parts`) until the round's state is saved, so a retry repeats only what failed. Every answer must finish normally and have each required tag exactly once and closed; there is no "unchanged" failure. Operations outside a model's scope are skipped. Its prompts are in `modules/world/prompts.py`.
+The writing model only performs the main timeline. The state is the world, and the engine moves it on. Each step keeps its result (`archive_parts`) until the round's state is saved, so a retry repeats only what failed. Every answer must finish normally and have each required tag exactly once and closed. An answer counts only once it is read, applied and checked, all within the model call, so any rejection is retried like a failed call (see Model calls); the step that saves the round's state adds its final checks there too. Nothing need change, except that the main timeline's time is always later than before: the story flows by a minute at least. Operations outside a model's scope are skipped. Its prompts are in `modules/world/prompts.py`.
 
 **Main timeline** (`world`): sees the world entries, the user's entries, the reference and update rules, the latest 3 round summaries, every non-role variable and each role's `在场`, and the round. It writes everything outside the roles' objects, the user's field and `世界.在场` included. It writes a short `<Analysis>` before its patch; the engine ignores it. `世界.在场` says, for each role, whether it interacted directly with the main timeline at some point in this round, a phone call or message included. It is the only thing role memory is decided by.
 
@@ -67,7 +68,7 @@ The writing model only performs the main timeline. The state is the world, and t
 
 A world card without main roles runs only the main timeline and saves after it.
 
-**Temporary instruction**: one text with a scope of writing and any main roles. Writing gets it with each generation; the roles get it with the confirmation, as it stands then, kept as a part (`_directive`) until the state is saved. A role in scope sees it as its `<plan>`, with no other rule; the arbiter sees the same `<plan>` in each such role's block. The main timeline never sees it: the round already carries whatever writing made of it.
+**Temporary instruction**: one text with a scope of writing and any main roles. Writing gets it with each generation; the roles get it with the confirmation, as it stands then, kept with the round for the engine alone. A role in scope sees it as its `<plan>`, with no other rule; the arbiter sees the same `<plan>` in each such role's block. The main timeline never sees it: the round already carries whatever writing made of it.
 
 ### State script
 
@@ -226,7 +227,7 @@ function parse(response)  { return 'full AI output text'; }  // throw Error to f
 - `memory` is finished text with no tags, empty when there is nothing older than the recent rounds. An episode with a title shows `【标题】` on the line after its date and location. It may contain expanded rounds. The preset defines the `<memory>` tags and placement; it never assembles memory itself.
 - `recent_rounds` is a list of `{id, round_no, user_input, ai_output}`, so the preset can build whatever structure it wants from them.
 
-- `user_input` ends with a `<instruction>` block when the user adds a temporary instruction with writing in its scope. It is plot guidance for that one request: never saved, and absent from history and summaries; main roles in its scope get it at archiving (see World engine). The composer clears it and its scope after each confirmed round unless the user turns on keep, which holds both as they were at confirmation for later rounds in the same chat.
+- `user_input` ends with a `<instruction>` block when the user adds a temporary instruction with writing in its scope. It is plot guidance for that one request: absent from history and summaries; main roles in its scope get it at archiving (see World engine). The composer clears it and its scope after each confirmed round unless the user turns on keep, which holds both as they were at confirmation for later rounds in the same chat.
 - The preset decides roles, message layout, whether to send First Message, and which stored tags to resend. The stored AI output keeps all its tags.
 - A custom `<think>` tag is ordinary text, unrelated to a model's native thinking output.
 - Example: `backend/modules/presets/examples/google_tool.js` — forces a `game_content(content)` tool call to carry the output, requires `<content>` and a report tag, and includes First Message until `memory` is non-empty.
@@ -237,7 +238,7 @@ function parse(response)  { return 'full AI output text'; }  // throw Error to f
 - `base_url` is the API root including version (e.g. `https://generativelanguage.googleapis.com/v1beta`).
 - Config `default_parameters` are merged recursively into the request; explicit preset values win (including `false`, `0`, `""`, `null`); arrays replace whole.
 - Config `timeout_seconds` (10–1800, default 300) is how long a call may go without receiving data. Without streaming that caps the wait for the whole response.
-- **Retries** are an account setting (`model_retries`, 0–10, default 3), the same for every call. A failed call is tried again after a second: timeouts, network errors, 408, 429, 5xx, provider error objects, invalid JSON, and a response the caller cannot read (no normal finish, empty text, a preset or engine parse failure). Configuration errors, other 4xx and oversized responses are not. Only the last error reaches the user, noted with the retry count.
+- **Retries** are an account setting (`model_retries`, 0–10, default 3), the same for every call. A failed call is tried again after a second: timeouts, network errors, 408, 429, 5xx, provider error objects, invalid JSON, and a response the caller cannot read or accept (no normal finish, empty text, a preset parse failure, an engine answer that fails its checks). Configuration errors, other 4xx and oversized responses are not. Only the last error reaches the user, noted with the retry count.
 - Config `streaming` (default off) receives the response as server-sent events, for gateways that cut off a request with no data for too long. The switch owns DeepSeek's `stream` and Google's `streamGenerateContent?alt=sse`; chunks are joined into the non-streaming response shape, so presets and parsers don't change. The browser still gets one complete response.
 - Each chat binds a config to each purpose: `writing`, `world`, `role`, `arbiter`, `round_summary`, `episode_summary` (role episodes too). Purposes may share a config.
 - `LORENOOK_LLM_RECORDING_DIRECTORY` (optional) records full requests/responses. Off by default; records contain chat content. The HTTP client ignores `HTTP(S)_PROXY`.
@@ -367,4 +368,4 @@ State Schemas and state scripts execute arbitrary Python on the server, so only 
 
 ## Out of scope
 
-Saving candidates across reloads, streaming, self-service sign-up (demo links aside), speech generation, regenerating an already-archived round.
+Saving candidates across reloads, streaming, self-service sign-up (demo links aside), speech generation, regenerating the text of an already-archived round.

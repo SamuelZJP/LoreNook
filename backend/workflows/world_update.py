@@ -3,9 +3,10 @@ and each absent role's action, together.
 
 Each step reads its context, calls models outside any transaction and commits its result. A world card
 without roles saves its state right after the main timeline. Role results are kept one by one, so a retry
-only asks the roles that failed. A temporary instruction sent with the confirmation waits among the round's
-parts until the state is saved.
+only asks the roles that failed. The temporary instruction is the one confirmed with the round.
 """
+
+from functools import partial
 
 from backend.llm.client import ModelClient
 from backend.llm.recording import recorded_workflow
@@ -32,8 +33,6 @@ from backend.shared.errors import (
 from backend.workflows.archive_step import run_archive_step, run_each
 
 WORLD = "world"
-# Its own part, named so it cannot be a role: role names are state keys, and those starting with _ are system fields.
-DIRECTIVE = "_directive"
 FAILURES = (StateSchemaError, StateScriptError, StateUpdateError, DefinitionTemplateError)
 CHANGED = "状态更新期间输入已变化，请重新执行当前步骤"
 RECENT_SUMMARIES = 3
@@ -65,8 +64,8 @@ class _Round:
                          content=extract_content(self.record.ai_output))
 
     def directive(self) -> Directive | None:
-        content = self.parts.get(DIRECTIVE)
-        return Directive.model_validate(content) if content is not None else None
+        record = self.record
+        return Directive(text=record.instruction, roles=record.instruction_roles) if record.instruction else None
 
     def world_definitions(self):
         return [item for item in self.definitions if item.role is None]
@@ -97,10 +96,12 @@ def _world_context(repository: Repository, chat_id: str, round_id: str) -> World
 def run_world_update(database: Database, client: ModelClient, chat_id: str, round_id: str, *,
                      validator: StateValidator = validate_state) -> EngineStepResult:
     def generate(context: WorldStepContext):
-        state, _ = update_world(context.world, client)
-        if context.world.roles:
-            return state
-        return finalize(state, context.world.state, context.checks, validator)
+        world = context.world
+        # Without roles the main timeline's state is the round's, so it passes the final checks too.
+        final = None if world.roles else partial(finalize, previous=world.state, checks=context.checks,
+                                                 validator=validator)
+        state, _ = update_world(world, client, final)
+        return state
 
     def save(repository: ArchiveRepository, state: dict):
         if repository.get_owned(Character, repository.owner_id(chat_id, Character), chat_id).roles:
@@ -135,17 +136,6 @@ def _role_context(repository: Repository, chat_id: str, round_id: str, name: str
 def _pending_roles(repository: Repository, chat_id: str, round_id: str) -> list[str]:
     current = _Round(repository, chat_id, round_id, "role_update")
     return [name for name in current.roles if name not in current.parts]
-
-
-def save_directive(repository: ArchiveRepository, round_id: str, roles: list[str], text: str,
-                   chosen: list[str]) -> None:
-    """Keep the confirmation's temporary instruction for the engine, if it reaches any role. Raises ConflictError."""
-    unknown = sorted(set(chosen) - set(roles))
-    if unknown:
-        raise ConflictError(f"临时指令的角色不在世界卡中：{'、'.join(unknown)}")
-    if text.strip() and chosen:
-        directive = Directive(text=text.strip(), roles=[name for name in roles if name in chosen])
-        repository.save_part(round_id, "world_update", DIRECTIVE, directive.model_dump())
 
 
 @recorded_workflow("role_update")
@@ -199,10 +189,11 @@ def _arbiter_context(repository: Repository, chat_id: str, round_id: str) -> Arb
 def run_arbitration(database: Database, client: ModelClient, chat_id: str, round_id: str, *,
                     validator: StateValidator = validate_state) -> EngineStepResult:
     def generate(context: ArbiterStepContext):
-        result = arbitrate(context.arbiter, client)
-        state = finalize(result.state, context.arbiter.previous, context.checks, validator)
+        arbiter = context.arbiter
+        result = arbitrate(arbiter, client, partial(finalize, previous=arbiter.previous, checks=context.checks,
+                                                    validator=validator))
         # An action is kept with its time span as its header, like a round summary with its time and place.
-        return state, {name: with_header(context.arbiter.span, text) for name, text in result.actions.items()}
+        return result.state, {name: with_header(arbiter.span, text) for name, text in result.actions.items()}
 
     def save(repository: ArchiveRepository, result: tuple[dict, dict[str, str]]):
         state, actions = result

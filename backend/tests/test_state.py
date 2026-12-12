@@ -47,10 +47,14 @@ class Schema(BaseModel):
 '''
 
 
+# The main timeline always moves time on; a test's own operations follow and may set the time again.
+MOVED_ON = {"op": "replace", "path": "/世界/时间", "value": "08:30"}
+
+
 def patch_response(operations):
     return {"candidates": [{"finishReason": "STOP", "content": {"parts": [
         {"text": "<UpdateVariable>\n<Analysis>时间及变量结算结论。</Analysis>\n<JSONPatch>" +
-         json.dumps(operations, ensure_ascii=False) + "</JSONPatch>\n</UpdateVariable>"}
+         json.dumps([MOVED_ON, *operations], ensure_ascii=False) + "</JSONPatch>\n</UpdateVariable>"}
     ]}}]}
 
 
@@ -188,12 +192,13 @@ def test_world_step_saves_snapshot_and_progress_atomically(database, state_round
 
 
 @pytest.mark.parametrize("operations", [[], [{"op": "replace", "path": "/年龄", "value": 16}]])
-def test_unchanged_world_is_a_valid_result(database, state_round, operations):
+def test_world_where_only_time_moves_is_a_valid_result(database, state_round, operations):
     chat_id, character_id, round_id = state_round
     world_update(database, chat_id, round_id, lambda request: httpx.Response(200, json=patch_response(operations)))
+    initial = python_initial_state(SCHEMA)
     with database.read() as session:
         repo = Repository(session)
-        assert repo.state_for_round(chat_id, round_id).content == python_initial_state(SCHEMA)
+        assert repo.state_for_round(chat_id, round_id).content == initial | {"世界": initial["世界"] | {"时间": "08:30"}}
         assert repo.get(Round, round_id).archive_step == "round_summary"
 
 

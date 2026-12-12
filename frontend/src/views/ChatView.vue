@@ -28,6 +28,7 @@ import AvatarBadge from '@/components/AvatarBadge.vue'
 import OutputView from '@/components/chat/OutputView.vue'
 import ComposerBar from '@/components/chat/ComposerBar.vue'
 import ArchiveBanner from '@/components/chat/ArchiveBanner.vue'
+import RoundRedoAction from '@/components/chat/RoundRedoAction.vue'
 import RoundSummaryBlock from '@/components/chat/RoundSummaryBlock.vue'
 import RoundScene from '@/components/chat/RoundScene.vue'
 import EpisodeCard from '@/components/chat/EpisodeCard.vue'
@@ -233,6 +234,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
               <template #actions>
                 <button class="btn ghost small" type="button" @click="toggle(raw, r.id)"><Code2 /> {{ raw.has(r.id) ? '渲染' : '原文' }}</button>
                 <RoundIllustrationAction :round="r" />
+                <RoundRedoAction :round="r" :flow="flow" />
                 <RoundStatusBarAction :round="r" />
                 <button
                   v-if="r.summary || hasState(r)" class="btn ghost small" type="button"

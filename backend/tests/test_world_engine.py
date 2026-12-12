@@ -6,17 +6,20 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 from backend.llm.client import ModelClient
 from backend.modules.episode_summary.prompts import render_role_prompt, render_role_system
 from backend.modules.memory.role import RoleSources, absent_roles, render_role, role_items
 from backend.modules.memory.sources import MemorySources
 from backend.modules.world.apply import apply_role
-from backend.modules.world.contract import with_roles
+from backend.modules.world.contract import directive, moved_on, with_roles
 from backend.modules.world.plan import plan_role
 from backend.modules.world.scope import role_scope, roles_scope, within, world_scope
 from backend.repository.archive import ArchiveRepository
-from backend.repository.models import Character, ChatModelBinding, Definition, ModelConfig, RoleAction, RoleEpisode
+from backend.repository.models import (
+    Character, ChatModelBinding, Definition, ModelConfig, RoleAction, RoleEpisode, Round, StateSnapshot, User,
+)
 from backend.repository.queries import Repository
 from backend.schemas.archive import ArchiveConfirm
 from backend.schemas.episode_summary import RoleEpisodeUnit
@@ -25,7 +28,7 @@ from backend.shared.errors import ArchiveExecutionError, ConflictError
 from backend.shared.summary_header import dates_header, span_header
 from backend.tests.state_fixtures import WORLD
 from backend.tests.test_catalog_api import run_api
-from backend.workflows.archive import confirm_archive, retry_archive
+from backend.workflows.archive import confirm_archive, redo_archive, retry_archive
 
 
 def state(time="08:00", date="2026-10-19", present=None, **roles):
@@ -81,6 +84,21 @@ def test_with_roles_fills_and_checks_presence():
                 {"世界": WORLD | {"在场": {"丙": True}}, "甲": {}}, {"世界": WORLD | {"在场": []}, "甲": {}}):
         with pytest.raises(ValueError):
             with_roles(bad, ["甲"])
+
+
+def test_main_timeline_moves_time_on_by_a_minute_at_least():
+    moved_on(state("08:00"), state("08:01"))
+    moved_on(state("23:59"), state("00:00", "2026-10-20"))
+    for later in (state("08:00"), state("07:59"), state("09:00", "2026-10-18")):
+        with pytest.raises(ValueError, match="世界时间必须晚于上一状态"):
+            moved_on(state("08:00"), later)
+
+
+def test_directive_keeps_the_card_order_and_needs_text_and_roles():
+    assert directive(["甲", "乙"], " 去图书馆 ", ["乙", "甲"]).model_dump() == {"text": "去图书馆", "roles": ["甲", "乙"]}
+    assert directive(["甲"], "  ", ["甲"]) is None and directive(["甲"], "去", []) is None
+    with pytest.raises(ConflictError, match="丙"):
+        directive(["甲"], "去", ["丙"])
 
 
 # Plain data: a role's memory is the world layout, item by item
@@ -170,8 +188,11 @@ def text_response(text):
     return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}]})
 
 
-def engine_handler(prompts, *, fail_role=None, new_day=False):
+def engine_handler(prompts, *, fail_role=None, new_day=False, time="09:00", keep_time=0, bad_mood=0):
+    """`keep_time`: how many main-timeline answers leave the time as it was; `bad_mood`: how many arbiter answers
+    give 甲 a mood the state script rejects."""
     failed = set()
+    counts = {"world": 0, "arbiter": 0}
 
     def handler(request):
         body = json.loads(request.content)
@@ -180,7 +201,8 @@ def engine_handler(prompts, *, fail_role=None, new_day=False):
         if "主时空" in system and "裁决者" not in system:
             prompts.setdefault("world", []).append(prompt)
             prompts.setdefault("world_system", []).append(system)
-            patch = [{"op": "replace", "path": "/世界/时间", "value": "09:00"},
+            counts["world"] += 1
+            patch = [{"op": "replace", "path": "/世界/时间", "value": "08:00" if counts["world"] <= keep_time else time},
                      {"op": "replace", "path": "/世界/在场/甲", "value": True},
                      {"op": "replace", "path": "/世界/在场/乙", "value": False},
                      {"op": "replace", "path": "/乙/服装", "value": "越界"}]
@@ -202,8 +224,10 @@ def engine_handler(prompts, *, fail_role=None, new_day=False):
             prompts.setdefault("arbiter", []).append(prompt)
             prompts.setdefault("arbiter_system", []).append(system)
             rewrites = {"乙": "在家写作业", "甲": "甲没有行动，改不了"} if "乙写作业" in prompt else {}
+            counts["arbiter"] += 1
+            mood = "坏" if counts["arbiter"] <= bad_mood else "平静"
             return text_response('<Analysis>乙的行动与主时空矛盾。</Analysis>\n'
-                                 '<JSONPatch>[{"op": "replace", "path": "/甲/心情", "value": "平静"},'
+                                 f'<JSONPatch>[{{"op": "replace", "path": "/甲/心情", "value": "{mood}"}},'
                                  '{"op": "replace", "path": "/世界/地点", "value": "裁决者改不了"}]</JSONPatch>\n'
                                  f"<Actions>{json.dumps(rewrites, ensure_ascii=False)}</Actions>")
         if "<memories>" in prompt:
@@ -285,7 +309,9 @@ def test_instruction_reaches_its_roles_and_the_arbiter_across_a_retry(database, 
         confirm(database, chat_id, handler, instruction=" 乙去图书馆 ", instruction_roles=["乙"])
     round_id = caught.value.progress.round.id
     with database.read() as session:
-        assert set(Repository(session).archive_parts(round_id)) == {"world", "甲", "_directive"}
+        assert set(Repository(session).archive_parts(round_id)) == {"world", "甲"}
+        record = session.get(Round, round_id)
+        assert (record.instruction, record.instruction_roles) == ("乙去图书馆", ["乙"])
     client = ModelClient(transport=httpx.MockTransport(handler))
     try:
         assert retry_archive(database, client, chat_id, round_id, "role_update").round.archive_step == "complete"
@@ -428,3 +454,102 @@ def test_roster_entry_roles_and_role_rules_are_checked(database):
         assert latest["甲"] == {} and latest["世界"]["在场"] == {"甲": False}
         assert chat.json()["character"]["roles"] == ["甲"]
     run_api(database, scenario)
+
+
+# Automatic retries: an engine answer counts only once it is accepted
+
+def with_retries(database, count):
+    with database.transaction() as session:
+        session.scalar(select(User)).model_retries = count
+
+
+def test_main_timeline_that_keeps_the_time_is_retried(database, world_chat):
+    chat_id, _ = world_chat
+    with_retries(database, 1)
+    prompts = {}
+    assert confirm(database, chat_id, engine_handler(prompts, keep_time=1)).round.archive_step == "complete"
+    assert len(prompts["world"]) == 2
+
+
+def test_main_timeline_that_never_moves_time_on_fails_its_step(database, world_chat):
+    with pytest.raises(ArchiveExecutionError) as caught:
+        confirm(database, world_chat[0], engine_handler({}, keep_time=1))
+    progress = caught.value.progress
+    assert progress.round.archive_step == "world_update"
+    assert "世界时间必须晚于上一状态（2026-10-19 08:00 → 2026-10-19 08:00）" in progress.round.archive_error
+
+
+def test_arbiter_answer_the_final_checks_reject_is_retried(database, world_chat):
+    chat_id, character_id = world_chat
+    with database.transaction() as session:
+        session.get(Character, character_id).state_script = (
+            "def process(state, previous, history):\n"
+            "    if state['甲'].get('心情') == '坏':\n"
+            "        raise ValueError('心情不能是坏')\n"
+            "    return state\n")
+    with_retries(database, 1)
+    prompts = {}
+    progress = confirm(database, chat_id, engine_handler(prompts, bad_mood=1))
+    assert progress.round.archive_step == "complete" and progress.state.content["甲"]["心情"] == "平静"
+    assert len(prompts["arbiter"]) == 2 and len(prompts["world"]) == 1
+
+
+# Re-archive: the latest completed round, all of it
+
+def redo(database, chat_id, round_id, handler):
+    client = ModelClient(transport=httpx.MockTransport(handler))
+    try:
+        return redo_archive(database, client, chat_id, round_id)
+    finally:
+        client.close()
+
+
+def saved_results(database, round_id):
+    with database.read() as session:
+        return ArchiveRepository(session).archived_results(round_id).model_dump()
+
+
+def test_redo_archives_the_round_again_with_its_instruction(database, world_chat):
+    chat_id, _ = world_chat
+    round_id = confirm(database, chat_id, engine_handler({}), instruction="乙去图书馆", instruction_roles=["乙"]).round.id
+    prompts = {}
+    progress = redo(database, chat_id, round_id, engine_handler(prompts, time="10:00"))
+    assert progress.round.archive_step == "complete" and progress.state.content["世界"]["时间"] == "10:00"
+    assert "<plan>\n乙去图书馆\n</plan>" in prompts["乙"][0] and "<plan>" not in prompts["甲"][0]
+    with database.read() as session:
+        assert [row.summary for row in session.scalars(select(RoleAction))] == ["2026-10-19 08:00—10:00\n在家写作业"]
+        assert len(session.scalars(select(StateSnapshot).where(StateSnapshot.round_id == round_id)).all()) == 1
+        assert Repository(session).archive_parts(round_id) == {}
+
+
+def test_failed_redo_puts_back_what_the_round_had(database, world_chat):
+    chat_id, _ = world_chat
+    round_id = confirm(database, chat_id, engine_handler({}, new_day=True), history(database, chat_id, 5)).round.id
+    before = saved_results(database, round_id)
+    assert before["episode"]["role_episodes"] == {"乙": ("乙的日子", "2026-10-19\n乙独自过了几天。")}
+    working = engine_handler({}, new_day=True, time="10:00")
+
+    def failing_episode(request):
+        if "<rounds>" in json.loads(request.content)["contents"][0]["parts"][0]["text"]:
+            return text_response("不是 JSON")
+        return working(request)
+
+    with pytest.raises(ArchiveExecutionError) as caught:
+        redo(database, chat_id, round_id, failing_episode)
+    progress = caught.value.progress
+    assert progress.round.archive_step == "complete" and progress.round.archive_error is None
+    assert progress.state.content["世界"]["时间"] == "09:00" and progress.episode is not None
+    assert saved_results(database, round_id) == before
+
+
+def test_only_the_latest_completed_round_is_archived_again(database, world_chat):
+    chat_id, _ = world_chat
+    first = history(database, chat_id, 1)
+    calls = []
+    with pytest.raises(ArchiveExecutionError) as caught:
+        confirm(database, chat_id, engine_handler({}, fail_role="乙"), first)
+    pending = caught.value.progress.round.id
+    for round_id in (first, pending):
+        with pytest.raises(ConflictError, match="只能重新归档已完成的最新回合"):
+            redo(database, chat_id, round_id, lambda request: calls.append(request))
+    assert calls == []

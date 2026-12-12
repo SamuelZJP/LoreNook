@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Check, Loader2, AlertCircle, Circle, RotateCw, RefreshCw } from 'lucide-vue-next'
-import type { RoundFlow } from '@/composables/roundFlow'
+import { ApiError } from '@/api/client'
+import type { FlowError, RoundFlow } from '@/composables/roundFlow'
 import { ROLE_STEPS, STEP_LABELS, STEP_ORDER } from '@/lib/archive'
 import ErrorBox from '../ErrorBox.vue'
 
@@ -10,7 +11,12 @@ const props = defineProps<{ flow: RoundFlow; hasRoles: boolean }>()
 const round = computed(() => props.flow.latestRound.value)
 const phase = computed(() => props.flow.phase.value)
 const err = computed(() => props.flow.error.value)
-const showErr = computed(() => err.value && ['confirm', 'retry', 'check'].includes(err.value.action))
+const ERROR_TITLES: Partial<Record<FlowError['action'], string>> = {
+  confirm: '确认失败', retry: '继续归档失败', redo: '重新归档失败', check: '读取进度失败',
+}
+const showErr = computed(() => !!err.value && err.value.action in ERROR_TITLES)
+/** A failed redo that reached the server put the round's saved results back. */
+const kept = computed(() => err.value?.action === 'redo' && err.value.error instanceof ApiError && !!err.value.error.archive)
 
 const steps = computed(() => {
   const r = round.value
@@ -59,8 +65,9 @@ const visible = computed(() => phase.value === 'archiving' || phase.value === 'i
     <p v-else-if="phase === 'incomplete'" class="hint">
       上次整理中断了，继续会从这一步接着做。
     </p>
-    <ErrorBox v-if="showErr && err" :error="err.error" :title="err.action === 'retry' ? '继续归档失败' : err.action === 'check' ? '读取进度失败' : '确认失败'">
+    <ErrorBox v-if="showErr && err" :error="err.error" :title="ERROR_TITLES[err.action]">
       <p v-if="err.note" class="note">{{ err.note }}</p>
+      <p v-if="kept" class="note">原有的归档结果已保留。</p>
     </ErrorBox>
   </div>
 </template>

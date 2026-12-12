@@ -231,6 +231,9 @@ class Round(Identified, Timestamped, Base):
     round_no: Mapped[int] = mapped_column(Integer)
     user_input: Mapped[str] = mapped_column(Text)
     ai_output: Mapped[str] = mapped_column(Text)
+    # The temporary instruction confirmed with the round and the main roles it reaches; only the engine reads it.
+    instruction: Mapped[str] = mapped_column(Text, default="", server_default="")
+    instruction_roles: Mapped[list[str]] = mapped_column(JSON(none_as_null=True), default=list, server_default="[]")
     summary: Mapped[str | None] = mapped_column(Text)
     archive_step: Mapped[str] = mapped_column(String(32), default="world_update", server_default="world_update")
     archive_error: Mapped[str | None] = mapped_column(Text)

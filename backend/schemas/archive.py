@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 from backend.schemas.chats import StateRead
 from backend.schemas.common import Contract, Name
@@ -26,6 +26,25 @@ class ArchiveConfirm(Contract):
 
 class ArchiveRetry(Contract):
     expected_step: PendingStep
+
+
+class ArchivedEpisode(Contract):
+    start_round_id: str
+    end_round_id: str
+    title: str
+    summary: str
+    # Each role's own episode over the same range, as (title, summary), for a role absent somewhere in it.
+    role_episodes: dict[str, tuple[str, str]] = Field(default_factory=dict)
+
+
+class ArchivedResults(Contract):
+    """Everything a completed archive saved for its round, as plain data."""
+    state: dict[str, JsonValue]
+    # Each absent role's action, header included.
+    actions: dict[str, str] = Field(default_factory=dict)
+    summary: str
+    # The episode the round created, if its decision required one.
+    episode: ArchivedEpisode | None = None
 
 
 class RoundScene(Contract):
