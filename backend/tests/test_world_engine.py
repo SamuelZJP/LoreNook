@@ -13,7 +13,7 @@ from backend.modules.episode_summary.prompts import render_role_prompt, render_r
 from backend.modules.memory.role import RoleSources, absent_roles, render_role, role_items
 from backend.modules.memory.sources import MemorySources
 from backend.modules.world.apply import apply_role
-from backend.modules.world.contract import directive, moved_on, with_roles
+from backend.modules.world.contract import directive, moved_on, pending, with_roles
 from backend.modules.world.plan import plan_role
 from backend.modules.world.scope import role_scope, roles_scope, within, world_scope
 from backend.repository.archive import ArchiveRepository
@@ -84,6 +84,15 @@ def test_with_roles_fills_and_checks_presence():
                 {"世界": WORLD | {"在场": {"丙": True}}, "甲": {}}, {"世界": WORLD | {"在场": []}, "甲": {}}):
         with pytest.raises(ValueError):
             with_roles(bad, ["甲"])
+    with pytest.raises(ValueError, match="世界.在场.甲 仍为待定"):
+        with_roles({"世界": WORLD | {"在场": {"甲": "待定"}}, "甲": {}}, ["甲"])
+
+
+def test_main_timeline_starts_from_every_role_pending():
+    previous = state(present={"甲": True, "乙": False}, 甲={}, 乙={})
+    assert pending(previous, ["甲", "乙"])["世界"]["在场"] == {"甲": "待定", "乙": "待定"}
+    assert previous["世界"]["在场"] == {"甲": True, "乙": False}
+    assert "在场" not in pending(state(), [])["世界"]
 
 
 def test_main_timeline_moves_time_on_by_a_minute_at_least():
@@ -188,9 +197,9 @@ def text_response(text):
     return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}]})
 
 
-def engine_handler(prompts, *, fail_role=None, new_day=False, time="09:00", keep_time=0, bad_mood=0):
-    """`keep_time`: how many main-timeline answers leave the time as it was; `bad_mood`: how many arbiter answers
-    give 甲 a mood the state script rejects."""
+def engine_handler(prompts, *, fail_role=None, new_day=False, time="09:00", keep_time=0, bad_mood=0, undecided=0):
+    """`keep_time`: how many main-timeline answers leave the time as it was; `undecided`: how many leave 乙's
+    presence pending; `bad_mood`: how many arbiter answers give 甲 a mood the state script rejects."""
     failed = set()
     counts = {"world": 0, "arbiter": 0}
 
@@ -204,8 +213,9 @@ def engine_handler(prompts, *, fail_role=None, new_day=False, time="09:00", keep
             counts["world"] += 1
             patch = [{"op": "replace", "path": "/世界/时间", "value": "08:00" if counts["world"] <= keep_time else time},
                      {"op": "replace", "path": "/世界/在场/甲", "value": True},
-                     {"op": "replace", "path": "/世界/在场/乙", "value": False},
                      {"op": "replace", "path": "/乙/服装", "value": "越界"}]
+            if counts["world"] > undecided:
+                patch.append({"op": "replace", "path": "/世界/在场/乙", "value": False})
             if new_day:
                 patch.append({"op": "replace", "path": "/世界/日期", "value": "2026-10-20"})
             return text_response(f"<Analysis>过了一小时。</Analysis>\n"
@@ -293,7 +303,9 @@ def test_round_runs_world_then_isolated_roles_then_arbiter(database, world_chat)
     # The main timeline: rules in the system prompt with the user's name, material then the task.
     world, system = prompts["world"][0], prompts["world_system"][0]
     assert "{{" not in system and "<principles>" in system and "<principles>" not in world
-    assert "<recent_memories>\n（无）" in world and "<roles>甲、乙</roles>" in world and "在场" in world
+    assert "<recent_memories>\n（无）" in world and "<roles>甲、乙</roles>" in world
+    # Presence is decided afresh: the previous round's is not shown.
+    assert "在场:\n    甲: 待定\n    乙: 待定" in world
     assert world.index("<state>") < world.index("<round>") < world.index("<instruction>")
     # Without a temporary instruction no model hears of one.
     assert not any("<plan>" in text for texts in prompts.values() for text in texts)
@@ -469,6 +481,17 @@ def test_main_timeline_that_keeps_the_time_is_retried(database, world_chat):
     prompts = {}
     assert confirm(database, chat_id, engine_handler(prompts, keep_time=1)).round.archive_step == "complete"
     assert len(prompts["world"]) == 2
+
+
+def test_main_timeline_that_leaves_a_role_pending_is_retried(database, world_chat):
+    chat_id, _ = world_chat
+    with_retries(database, 1)
+    prompts = {}
+    progress = confirm(database, chat_id, engine_handler(prompts, undecided=1))
+    assert progress.state.content["世界"]["在场"] == {"甲": True, "乙": False} and len(prompts["world"]) == 2
+    with pytest.raises(ArchiveExecutionError) as caught:
+        confirm(database, chat_id, engine_handler({}, undecided=2), previous=progress.round.id)
+    assert "世界.在场.乙 仍为待定" in caught.value.progress.round.archive_error
 
 
 def test_main_timeline_that_never_moves_time_on_fails_its_step(database, world_chat):

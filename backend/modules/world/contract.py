@@ -1,5 +1,6 @@
 """The world card's roster in the state: every role has its own object, and `世界.在场` says who was in the
-main timeline. A role's object has no system fields; it belongs wholly to the role. A temporary instruction
+main timeline. Presence is decided afresh every round: the main timeline starts from every role pending and
+must settle each one. A role's object has no system fields; it belongs wholly to the role. A temporary instruction
 reaches roles of the card only."""
 
 from copy import deepcopy
@@ -7,6 +8,9 @@ from copy import deepcopy
 from backend.modules.state.world import PRESENT, is_present, validate_world
 from backend.schemas.world import Directive
 from backend.shared.errors import ConflictError
+
+# What the main timeline sees for every role's presence before it decides; left over, it is an error.
+PENDING = "待定"
 
 
 def with_roles(state: dict, roles: list[str]) -> dict:
@@ -28,8 +32,19 @@ def with_roles(state: dict, roles: list[str]) -> dict:
         raise ValueError(f"世界.{PRESENT} 含有不在主要角色表中的名字：{'、'.join(unknown)}")
     for name in roles:
         presence.setdefault(name, False)
+        if presence[name] == PENDING:
+            raise ValueError(f"世界.{PRESENT}.{name} 仍为{PENDING}，必须判定为 true 或 false")
         if not isinstance(presence[name], bool):
             raise ValueError(f"世界.{PRESENT}.{name} 必须是布尔值")
+    return result
+
+
+def pending(state: dict, roles: list[str]) -> dict:
+    """The state the main timeline starts from: every role's presence pending, so nothing is carried over from
+    the previous round. A card without roles has no presence."""
+    result = deepcopy(state)
+    if roles and isinstance(result.get("世界"), dict):
+        result["世界"][PRESENT] = {name: PENDING for name in roles}
     return result
 
 

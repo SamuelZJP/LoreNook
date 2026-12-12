@@ -19,7 +19,7 @@ from backend.modules.state.script import run_state_script
 from backend.modules.state.world import validate_world
 from backend.modules.world import parse
 from backend.modules.world.apply import apply_role
-from backend.modules.world.contract import moved_on, present, seen_by, with_roles
+from backend.modules.world.contract import moved_on, pending, present, seen_by, with_roles
 from backend.modules.world.prompts import (
     ARBITER_PROMPT, ARBITER_SYSTEM, ROLE_ACTION, ROLE_PATCH, ROLE_PLAN, ROLE_PROMPT, ROLE_SYSTEM, WORLD_PROMPT,
     WORLD_SYSTEM, render,
@@ -84,8 +84,9 @@ def _contract(state: dict, roles: list[str], previous: dict | None = None) -> di
 
 def update_world(context: WorldContext, client: ModelClient, accept: Accept | None = None) -> tuple[dict, int]:
     """The main timeline: everything outside the roles, and who is in it. `accept` is given when its state is the
-    one saved for the round. Returns the state and skipped ops."""
-    view = {key: value for key, value in context.state.items() if key not in context.roles}
+    one saved for the round. It starts from every role's presence pending. Returns the state and skipped ops."""
+    start = pending(context.state, context.roles)
+    view = {key: value for key, value in start.items() if key not in context.roles}
     prompt = render(
         WORLD_PROMPT, world_entries=entries(context.world_definitions, context.state, context.names),
         user_entries=entries(context.user_definitions, context.state, context.names),
@@ -97,7 +98,7 @@ def update_world(context: WorldContext, client: ModelClient, accept: Accept | No
 
     def accepted(operations: list) -> tuple[dict, int]:
         kept, outside = within(operations, world_scope(context.roles))
-        state, skipped = apply_operations(context.state, kept)
+        state, skipped = apply_operations(start, kept)
         state = _contract(state, context.roles, context.state)
         return (accept(state) if accept else state), outside + skipped
 
