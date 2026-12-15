@@ -1,4 +1,4 @@
-"""The card.json contract. Bump VERSION only for changes an older LoreNook can't read."""
+"""The card.json contract. It has no version: every change is made in place, and older cards may stop importing."""
 
 import json
 from typing import Annotated
@@ -10,8 +10,6 @@ from backend.schemas.catalog import RoleRules
 from backend.shared.errors import CharacterCardError
 
 FORMAT = "lorenook.character"
-# 2: world cards — main roles, role-owned entries and each role's own state rules.
-VERSION = 2
 
 
 class CardDefinition(Contract):
@@ -49,7 +47,6 @@ class CardCharacter(Contract):
 
 class CardFile(Contract):
     format: str = FORMAT
-    version: int = VERSION
     character: CardCharacter
     # Each feature owns its entry; the core only checks that it is an object.
     features: dict[str, dict[str, JsonValue]] = Field(default_factory=dict)
@@ -69,11 +66,6 @@ def parse_card(raw: bytes) -> CardFile:
         raise CharacterCardError("card.json 不是有效的 JSON") from error
     if not isinstance(header, dict) or header.get("format") != FORMAT:
         raise CharacterCardError("不是 LoreNook 角色卡")
-    version = header.get("version")
-    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
-        raise CharacterCardError("角色卡版本无效")
-    if version > VERSION:
-        raise CharacterCardError(f"角色卡版本 {version} 高于当前支持的 {VERSION}，请先升级 LoreNook")
     try:
         return CardFile.model_validate_json(raw)
     except ValidationError as error:

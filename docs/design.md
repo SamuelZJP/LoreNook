@@ -331,16 +331,15 @@ A `.lorenook` file is a zip holding `card.json` and the images it refers to unde
 ```json
 {
   "format": "lorenook.character",
-  "version": 1,
   "character": {"name": "…", "avatar": "media/<hash>.png", "scenes": [{"name": "默认", "initial_state": {}}], "…": "…"},
   "features": {"illustrations": {"cast": [{"name": "…", "appearance": "…", "reference_image": "media/<hash>.webp"}]},
                "status_bar": {"code": "…"}}
 }
 ```
 
-- **`character` mirrors `CharacterCreate`** without IDs or `order` fields: list order is the order. Since version 2 it carries `roles`, `role_rules` and each definition's `role`. Uploaded images become package paths; outside avatar URLs stay as they are.
+- **`character` mirrors `CharacterCreate`** without IDs or `order` fields: list order is the order. It carries `roles`, `role_rules` and each definition's `role`. Uploaded images become package paths; outside avatar URLs stay as they are.
 - **`features.<name>` belongs to that feature**, which registers how to export and import it. The core checks only that each is an object. Sections no installed feature reads are skipped, and the import says so.
-- **Version.** A wrong `format` or a `version` above the supported one is refused. Bump the version only for changes an older LoreNook can't read.
+- **No version.** A wrong `format` is refused. The format changes in place, breaking freely: cards from an older LoreNook may not import.
 - **Export** works for a library character (all scenes) and a chat's copy (its one scene). It writes what is saved.
 - **Import always creates a new library character**; names may repeat. Every image is checked by content and stored by hash. A missing or invalid image, or invalid feature data, fails the whole import.
 - **Code is dropped unless the user keeps it.** `state_schema` and `state_script` are unsandboxed Python, so the import first shows whether the card has them. Kept code runs at import as on any save. Dropping the Schema skips the scene checks, since scenes usually rely on its defaults; creating a chat still checks the scene.

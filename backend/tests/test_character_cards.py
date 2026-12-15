@@ -41,7 +41,7 @@ def zipped(card, media=None) -> bytes:
 
 
 def card(**character):
-    return {"format": "lorenook.character", "version": 1,
+    return {"format": "lorenook.character",
             "character": {"name": "导入", "scenes": [{"name": "默认", "initial_state": {"世界": WORLD}}], **character}}
 
 
@@ -85,7 +85,7 @@ def test_export_then_import_keeps_the_whole_card(database, tmp_path):
             written = json.loads(archive.read("card.json"))
             assert sorted(archive.namelist()) == ["card.json", *sorted(
                 f"media/{name}" for name in {source["avatar"].rsplit("/", 1)[1], source["portrait"].rsplit("/", 1)[1]})]
-        assert written["format"] == "lorenook.character" and written["version"] == 2
+        assert written["format"] == "lorenook.character"
         assert written["character"]["avatar"].startswith("media/")
         assert [d["content"] for d in written["character"]["definitions"]] == ["{{ char }}", "第二条"]
         assert written["features"]["illustrations"]["cast"][0]["reference_image"] == written["character"]["avatar"]
@@ -155,7 +155,6 @@ def test_outside_avatar_urls_and_unknown_features(database, tmp_path):
 @pytest.mark.parametrize(("data", "message"), [
     (b"not a zip", "不是有效的角色卡文件"),
     (zipped({"format": "other"}), "不是 LoreNook 角色卡"),
-    (zipped(card() | {"version": 3}), "角色卡版本 3 高于"),
     (zipped(b"{"), "不是有效的 JSON"),
     (zipped(card(name="")), "character.name"),
     (zipped(card(scenes=[])), "character.scenes"),
