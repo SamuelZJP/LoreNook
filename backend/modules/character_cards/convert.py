@@ -12,7 +12,7 @@ CODE_FIELDS = ("state_schema", "state_script")
 
 def card_from_character(character: CharacterRead, media: MediaWriter) -> CardCharacter:
     return CardCharacter(
-        name=character.name, avatar=media.url(character.avatar), portrait=media.url(character.portrait),
+        id=character.id, name=character.name, avatar=media.url(character.avatar), portrait=media.url(character.portrait),
         description=character.description,
         definitions=[CardDefinition(enabled=d.enabled, has_template=d.has_template,
                                     is_variable=d.is_variable, content=d.content, role=d.role)
@@ -25,7 +25,7 @@ def card_from_character(character: CharacterRead, media: MediaWriter) -> CardCha
 
 
 def character_from_card(card: CardCharacter, media: MediaReader, keep_code: bool) -> CharacterCreate:
-    values = card.model_dump(exclude={"avatar", "portrait", "definitions", "scenes"})
+    values = card.model_dump(exclude={"id", "avatar", "portrait", "definitions", "scenes"})
     if not keep_code:
         values.update({name: "" for name in CODE_FIELDS})
     try:

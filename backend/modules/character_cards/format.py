@@ -29,7 +29,9 @@ class CardScene(Contract):
 
 
 class CardCharacter(Contract):
-    """Like CharacterCreate, without IDs or order fields; images are package paths or outside URLs."""
+    """Like CharacterCreate, without order fields; images are package paths or outside URLs."""
+    # The exported character's ID, for tools outside LoreNook. Import ignores it: the new character gets its own.
+    id: str | None = None
     name: Name
     avatar: str | None = None
     portrait: str | None = None

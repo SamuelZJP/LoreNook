@@ -85,7 +85,7 @@ def test_export_then_import_keeps_the_whole_card(database, tmp_path):
             written = json.loads(archive.read("card.json"))
             assert sorted(archive.namelist()) == ["card.json", *sorted(
                 f"media/{name}" for name in {source["avatar"].rsplit("/", 1)[1], source["portrait"].rsplit("/", 1)[1]})]
-        assert written["format"] == "lorenook.character"
+        assert written["format"] == "lorenook.character" and written["character"]["id"] == source["id"]
         assert written["character"]["avatar"].startswith("media/")
         assert [d["content"] for d in written["character"]["definitions"]] == ["{{ char }}", "第二条"]
         assert written["features"]["illustrations"]["cast"][0]["reference_image"] == written["character"]["avatar"]
