@@ -161,7 +161,6 @@ def test_prompt_is_the_agreed_format():
 ## 状态信息
 世界:
   地点: 校门外
-年龄: 16
 
 ## 人物外貌
 <小红>
@@ -185,6 +184,13 @@ def test_prompt_without_descriptions_or_sent_images():
     person = Subject(id="a", name="小红", reference_image="red.png")
     prompt = render_prompt(context(focus=[person]), [])  # The workflow takes no images, so none are numbered.
     assert "## 人物外貌\n（无）\n" in prompt and "参考图" not in prompt and "## 中心人物\n小红\n" in prompt
+
+
+def test_prompt_state_leaves_out_age_at_any_depth():
+    state = {"世界": {"地点": "校门外"}, "苏晓然": {"年龄": 23, "职位": ["高一学生", "舞蹈社社长"]},
+             "同学": [{"年龄": 16, "名字": "小明"}]}
+    prompt = render_prompt(context(state=state), [])
+    assert "年龄" not in prompt and "苏晓然:\n  职位:\n  - 高一学生\n  - 舞蹈社社长\n" in prompt and "名字: 小明" in prompt
 
 
 def test_reference_images_keep_order_share_numbers_and_stop_at_the_limit():

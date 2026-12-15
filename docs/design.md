@@ -285,7 +285,7 @@ An image workflow is a library resource (imported into chats as a copy) holding 
   - `{{prompt}}` (required) is the rendered context below.
   - `{{images}}` (optional) is the uploaded reference images as a JSON array inside a string, `[]` when there are none. A real array would be read by ComfyUI as a node link.
   - `{{seed}}`, `{{width}}`, `{{height}}` are numbers.
-- **The prompt** has a fixed format with no instructions, since those live in the workflow: `## 用户输入`, `## 剧情内容`, `## 状态信息`, `## 人物外貌`, `## 中心人物`, then a closing line asking for the prompt text. Character definitions aren't included.
+- **The prompt** has a fixed format with no instructions, since those live in the workflow: `## 用户输入`, `## 剧情内容`, `## 状态信息`, `## 人物外貌`, `## 中心人物`, then a closing line asking for the prompt text. Character definitions aren't included. `## 状态信息` leaves out every `年龄` key at any depth, since an age number skews how old the image model draws a character.
 - **人物外貌** lists main characters first, then everyone else. Each entry is `<名字>…</名字>` with `参考图：图 N` if an image was sent, then the appearance. Someone with neither is left out.
 - **A per-role image's context is narrowed to its role**: the story text stays whole, so the workflow can find the moment, but `## 状态信息` holds only `世界` (without `在场`) and the role's own object, and `## 人物外貌`, `## 中心人物` and `{{images}}` hold only the role. Its appearance and reference image come from the cast member of the same name; without one it has only its name, and the settings warn.
 - **Size**: the workflow's width and height fields reserve the plate's space, so a workflow should take its size from `{{width}}` and `{{height}}` rather than fix its own. The editor warns otherwise.
