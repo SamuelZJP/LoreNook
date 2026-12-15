@@ -290,11 +290,16 @@ def seed_stories(client, database, images_root, png: Callable[[int, int, int], b
         chat.raise_for_status()
         chat_id = chat.json()["id"]
         state = chat.json()["latest_state"]["content"]
+        items = []
         if workflows and any(r[3] for r in story["rounds"]):
             imported = client.post(f"/api/chats/{chat_id}/image-workflows/import", json={"source_id": workflows[0]["id"]})
             imported.raise_for_status()
-            client.put(f"/api/chats/{chat_id}/illustration-settings",
-                       json={"mode": "manual", "image_workflow_id": imported.json()["id"]}).raise_for_status()
+            # Two items, so the plate's strip shows: every illustrated round has the scene, every other a close-up.
+            put = client.put(f"/api/chats/{chat_id}/image-items", json={"items": [
+                {"name": name, "granularity": "scene", "trigger": "manual", "image_workflow_id": imported.json()["id"]}
+                for name in ("全景图", "特写")]})
+            put.raise_for_status()
+            items = put.json()
         for number, (user_input, text, change, picture) in enumerate(story["rounds"], 1):
             state = merge(state, change)
             with database.transaction() as session:
@@ -303,9 +308,13 @@ def seed_stories(client, database, images_root, png: Callable[[int, int, int], b
                 repo.save_state(record.id, copy.deepcopy(state))
                 repo.save_summary(record.id, text.split("\n\n")[0][:60])
                 repo.save_decision(record.id)
-                if picture:
-                    width, height, status, hidden = picture
-                    item = Illustration(id=str(uuid.uuid4()), chat_id=chat_id, round_id=record.id, status=status, seed=number * 97,
+                pictures = [(items[0], picture)] if picture and items else []
+                if picture and items and number % 2 == 0:
+                    pictures.append((items[1], (768, 1024, "ready", False)))
+                for kind, (width, height, status, hidden) in pictures:
+                    seed = number * 97 + len(kind["name"])
+                    item = Illustration(id=str(uuid.uuid4()), chat_id=chat_id, round_id=record.id, item_id=kind["id"],
+                                        item_name=kind["name"], status=status, seed=seed,
                                         prompt={"prompt": f"mock scene {number}"}, width=width, height=height, hidden=hidden)
                     if status == "failed":
                         item.error = "ComfyUI 拒绝了工作流：ckpt_name 'mock.safetensors' 不在列表中"

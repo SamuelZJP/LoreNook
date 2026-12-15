@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import { Image as ImageIcon } from 'lucide-vue-next'
 import type { RoundRead } from '@/api/endpoints'
 import { useChatIllustrations } from '../useChatIllustrations'
-import IllustrationPlate from './IllustrationPlate.vue'
+import { isActive } from '../lib'
+import RoundPlate from './RoundPlate.vue'
 
 /**
  * A round's plate, or nothing. Place at the head of the round's reading page, before its scene line.
@@ -12,41 +13,38 @@ import IllustrationPlate from './IllustrationPlate.vue'
 const props = defineProps<{ round: RoundRead }>()
 const emit = defineEmits<{ show: [] }>()
 const c = useChatIllustrations()
-const item = computed(() => c.byRound.value.get(props.round.id))
+const slots = computed(() => c.slotsOf(props.round.id))
+const hidden = computed(() => c.allHidden(props.round.id))
 
 const label = computed(() => {
-  const it = item.value
-  if (!it) return ''
-  if (it.hidden) return '插图已隐藏 · 显示'
-  if (it.status === 'failed') return '插图未能生成'
-  if (it.status === 'ready') return '插图'
-  return '插图绘制中'
+  const list = slots.value
+  const count = list.length > 1 ? ` ${list.length} 张` : ''
+  if (hidden.value) return `插图已隐藏 · 显示`
+  if (list.some(isActive)) return `插图绘制中${count}`
+  if (list.every((i) => i.status === 'failed')) return '插图未能生成'
+  return `插图${count}`
 })
-const showing = computed(() => c.current.value?.round_id === props.round.id)
+const showing = computed(() => c.current.value === props.round.id)
 function markRef(el: unknown) {
   c.mark(props.round.id, el instanceof HTMLElement ? el : null)
 }
-// A hidden plate's marker brings it back; any marker then shows the round's plate in the panel.
+// A hidden round's marker brings its images back; any marker then shows the round's plate in the panel.
 function show() {
-  if (item.value?.hidden) c.setHidden(item.value, false)
+  if (hidden.value) c.setHidden(slots.value, false)
   c.show(props.round.id)
   emit('show')
 }
 </script>
 
 <template>
-  <template v-if="item">
+  <template v-if="slots.length">
     <button
       v-if="c.docked.value" :ref="markRef" class="marker" :class="{ showing }" type="button"
-      :title="item.hidden ? '恢复显示这一回合的插图' : showing ? '右侧正在显示这一回合的插图' : '在右侧显示这一回合的插图'" @click="show"
+      :title="hidden ? '恢复显示这一回合的插图' : showing ? '右侧正在显示这一回合的插图' : '在右侧显示这一回合的插图'" @click="show"
     >
       <ImageIcon /><span>{{ label }}</span>
     </button>
-    <IllustrationPlate
-      v-else :chat-id="c.chatId.value" :illustration="item" :progress="c.progress.value[item.id]" :busy="c.busy(round.id)"
-      @open="c.viewing.value = item!.id" @regenerate="c.illustrate(round.id)" @prompt="c.promptOf.value = item!"
-      @focus="c.choosingFocus.value = round.id" @hide="c.setHidden(item!, $event)"
-    />
+    <RoundPlate v-else :round-id="round.id" />
   </template>
 </template>
 

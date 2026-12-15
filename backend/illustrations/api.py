@@ -2,13 +2,13 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 
 from backend.api.dependencies import DatabaseDependency
-from backend.illustrations.jobs import preview_prompt, request_illustration
+from backend.illustrations.jobs import preview_prompt, request_illustration, round_slots
 from backend.illustrations.models import Illustration
 from backend.illustrations.progress import progress_events
 from backend.illustrations.schemas import (
     AppearanceInput, CastMemberRead, CastReplace, FocusOptions, IllustrationPatch, IllustrationPrompt, IllustrationRead,
-    IllustrationRequest, IllustrationSettings, IllustrationSetup, ImageWorkflowCreate, ImageWorkflowImport,
-    ImageWorkflowPatch, ImageWorkflowRead,
+    IllustrationRequest, IllustrationSettings, IllustrationSetup, IllustrationSlot, ImageItemRead, ImageItemsReplace,
+    ImageWorkflowCreate, ImageWorkflowImport, ImageWorkflowPatch, ImageWorkflowRead,
 )
 from backend.illustrations.service import CastService, IllustrationService, ImageWorkflowService
 from backend.repository.models import Character, Chat, UserIdentity
@@ -169,7 +169,19 @@ def replace_settings(chat_id: str, payload: IllustrationSettings, database: Data
         return IllustrationService(Repository(session)).replace_settings(chat_id, payload)
 
 
-@chat.post("/illustration-setup", response_model=IllustrationSettings)
+@chat.get("/image-items", response_model=list[ImageItemRead])
+def read_items(chat_id: str, database: DatabaseDependency):
+    with database.read() as session:
+        return IllustrationService(Repository(session)).items(chat_id)
+
+
+@chat.put("/image-items", response_model=list[ImageItemRead])
+def replace_items(chat_id: str, payload: ImageItemsReplace, database: DatabaseDependency):
+    with database.transaction() as session:
+        return IllustrationService(Repository(session)).replace_items(chat_id, payload.items)
+
+
+@chat.post("/illustration-setup", response_model=list[ImageItemRead])
 def setup(chat_id: str, payload: IllustrationSetup, database: DatabaseDependency):
     with database.transaction() as session:
         return IllustrationService(Repository(session)).setup(chat_id, payload)
@@ -192,18 +204,23 @@ def progress(chat_id: str, request: Request, database: DatabaseDependency):
                              headers={"cache-control": "no-cache, no-transform", "x-accel-buffering": "no"})
 
 
+@chat.get("/rounds/{round_id}/illustration-slots", response_model=list[IllustrationSlot])
+def slots(chat_id: str, round_id: str, database: DatabaseDependency):
+    with database.read() as session:
+        return round_slots(Repository(session), chat_id, round_id)
+
+
 @chat.post("/rounds/{round_id}/illustrations", response_model=IllustrationRead, status_code=202)
-def generate(chat_id: str, round_id: str, request: Request, database: DatabaseDependency,
-             payload: IllustrationRequest | None = None):
-    """Queue a new attempt; earlier attempts are kept and the newest is shown."""
-    record = request_illustration(database, chat_id, round_id, payload.focus if payload else None)
+def generate(chat_id: str, round_id: str, payload: IllustrationRequest, request: Request, database: DatabaseDependency):
+    """Queue a new attempt for one slot; earlier attempts are kept and the newest is shown."""
+    record = request_illustration(database, chat_id, round_id, payload)
     request.app.state.illustrations.submit(record)
     return record
 
 
 @chat.post("/rounds/{round_id}/illustration-prompt", response_model=IllustrationPrompt)
-def prompt(chat_id: str, round_id: str, database: DatabaseDependency, payload: IllustrationRequest | None = None):
-    return preview_prompt(database, chat_id, round_id, payload.focus if payload else None)
+def prompt(chat_id: str, round_id: str, payload: IllustrationRequest, database: DatabaseDependency):
+    return preview_prompt(database, chat_id, round_id, payload)
 
 
 @chat.patch("/illustrations/{illustration_id}", response_model=IllustrationRead)

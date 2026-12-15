@@ -13,7 +13,13 @@ export type IllustrationProgress = {
   max: number | null
 }
 export type IllustrationSettings = Schemas['IllustrationSettings']
-export type IllustrationMode = IllustrationSettings['mode']
+export type ImageItem = Schemas['ImageItemRead']
+export type ImageItemInput = Schemas['ImageItemInput']
+export type ImageItemSetup = Schemas['ImageItemSetup']
+export type ItemGranularity = ImageItem['granularity']
+export type ItemTrigger = ImageItem['trigger']
+export type IllustrationSlot = Schemas['IllustrationSlot']
+export type IllustrationRequest = Schemas['IllustrationRequest']
 export type CastMember = Schemas['CastMemberRead']
 export type CastMemberInput = Schemas['CastMemberInput']
 export type Appearance = Schemas['AppearanceInput']
@@ -36,8 +42,11 @@ export const illustrationApi = {
   settings: (chatId: string) => request<IllustrationSettings>(`/api/chats/${chatId}/illustration-settings`),
   putSettings: (chatId: string, body: IllustrationSettings) =>
     request<IllustrationSettings>(`/api/chats/${chatId}/illustration-settings`, json('PUT', body)),
+  items: (chatId: string) => request<ImageItem[]>(`/api/chats/${chatId}/image-items`),
+  putItems: (chatId: string, items: ImageItemInput[]) =>
+    request<ImageItem[]>(`/api/chats/${chatId}/image-items`, json('PUT', { items })),
   setup: (chatId: string, body: Schemas['IllustrationSetup']) =>
-    request<IllustrationSettings>(`/api/chats/${chatId}/illustration-setup`, json('POST', body)),
+    request<ImageItem[]>(`/api/chats/${chatId}/illustration-setup`, json('POST', body)),
   focusOptions: (chatId: string) => request<FocusOptions>(`/api/chats/${chatId}/focus-options`),
 
   // `owner` is `/api/characters/{id}` or `/api/chats/{id}`.
@@ -49,8 +58,10 @@ export const illustrationApi = {
 
   illustrations: (chatId: string) => request<Illustration[]>(`/api/chats/${chatId}/illustrations`),
   progressUrl: (chatId: string) => `/api/chats/${chatId}/illustrations/progress`,
-  illustrate: (chatId: string, roundId: string, focus?: string[]) =>
-    request<Illustration>(`/api/chats/${chatId}/rounds/${roundId}/illustrations`, json('POST', focus ? { focus } : undefined)),
+  slots: (chatId: string, roundId: string) =>
+    request<IllustrationSlot[]>(`/api/chats/${chatId}/rounds/${roundId}/illustration-slots`),
+  illustrate: (chatId: string, roundId: string, body: IllustrationRequest) =>
+    request<Illustration>(`/api/chats/${chatId}/rounds/${roundId}/illustrations`, json('POST', body)),
   patchIllustration: (chatId: string, id: string, body: Schemas['IllustrationPatch']) =>
     request<Illustration>(`/api/chats/${chatId}/illustrations/${id}`, json('PATCH', body)),
   image: (chatId: string, id: string) => `/api/chats/${chatId}/illustrations/${id}/image`,

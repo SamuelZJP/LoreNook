@@ -137,3 +137,41 @@ def test_role_memory_migration_moves_presence_into_the_world_and_back(tmp_path):
     assert state == {"世界": world, "甲": {"在场": True, "行动": [], "记忆": [], "心情": "好"},
                      "乙": {"在场": False, "行动": [], "记忆": []}}
     engine.dispose()
+
+
+def test_image_items_migration_keeps_each_chats_illustrations(tmp_path):
+    from sqlalchemy import create_engine, text
+
+    path = tmp_path / "legacy.db"
+    config = migration_config(path)
+    command.upgrade(config, "c8e0a2b4d571")
+    engine = create_engine(f"sqlite:///{path.as_posix()}")
+    workflow = '{"1": {"class_type": "SaveImage", "inputs": {"text": "{{prompt}}"}}}'
+    with engine.begin() as connection:
+        for chat, mode in (("on", "scene_change"), ("off", "off")):
+            connection.execute(text("INSERT INTO chats (id, title, owner_id) VALUES (:c, :c, 'u')"), {"c": chat})
+            connection.execute(text("INSERT INTO image_workflows (id, chat_id, name, base_url, workflow, owner_id) "
+                                    "VALUES (:w, :c, 'W', 'http://127.0.0.1:8188', :wf, 'u')"),
+                               {"w": f"w-{chat}", "c": chat, "wf": workflow})
+            connection.execute(text("INSERT INTO chat_illustration_settings (chat_id, mode, image_workflow_id, focus) "
+                                    "VALUES (:c, :m, :w, '[\"user\"]')"), {"c": chat, "m": mode, "w": f"w-{chat}"})
+            connection.execute(text("INSERT INTO rounds (id, chat_id, round_no, user_input, ai_output) "
+                                    "VALUES (:r, :c, 1, '', '')"), {"r": f"r-{chat}", "c": chat})
+            connection.execute(text("INSERT INTO illustrations (id, chat_id, round_id, status, seed, error, width, height) "
+                                    "VALUES (:i, :c, :r, 'failed', 1, 'x', 64, 64)"),
+                               {"i": f"i-{chat}", "c": chat, "r": f"r-{chat}"})
+    command.upgrade(config, "head")
+    with engine.connect() as connection:
+        [item] = connection.execute(text(
+            "SELECT id, chat_id, name, granularity, \"trigger\", image_workflow_id FROM image_items")).all()
+        assert tuple(item)[1:] == ("on", "插图", "scene", "scene_change", "w-on")
+        assert sorted(connection.execute(text("SELECT chat_id, item_id, item_name, role FROM illustrations")).all()) == [
+            ("off", None, "插图", ""), ("on", item[0], "插图", "")]
+        assert sorted(connection.execute(text("SELECT chat_id, focus FROM chat_illustration_settings")).all()) == [
+            ("off", '["user"]'), ("on", '["user"]')]
+    command.downgrade(config, "c8e0a2b4d571")
+    with engine.connect() as connection:
+        assert sorted(connection.execute(text(
+            "SELECT chat_id, mode, image_workflow_id FROM chat_illustration_settings")).all()) == [
+            ("off", "off", None), ("on", "scene_change", "w-on")]  # An off chat had no item to keep its choice.
+    engine.dispose()

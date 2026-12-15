@@ -4,8 +4,10 @@ from typing import Annotated
 
 from pydantic import Field, JsonValue
 
-from backend.illustrations.models import CastMember, ChatIllustrationSettings, IdentityAppearance, Illustration, ImageWorkflow
-from backend.illustrations.schemas import IllustrationMode, IllustrationStatus, ImageSize
+from backend.illustrations.models import (
+    CastMember, ChatIllustrationSettings, IdentityAppearance, Illustration, ImageItem, ImageWorkflow,
+)
+from backend.illustrations.schemas import IllustrationStatus, ImageSize, ItemGranularity, ItemTrigger
 from backend.modules.admin.registry import register_table
 from backend.schemas.admin import IdentifiedRow, OwnedRow, RecordId, TimestampedRow
 from backend.schemas.common import Contract, Name, NonnegativeInt
@@ -20,10 +22,17 @@ class ImageWorkflowRow(OwnedRow, TimestampedRow):
     height: ImageSize = 768
 
 
+class ImageItemRow(IdentifiedRow):
+    chat_id: RecordId
+    order: NonnegativeInt = 0
+    name: Name
+    granularity: ItemGranularity = "scene"
+    trigger: ItemTrigger = "manual"
+    image_workflow_id: RecordId
+
+
 class IllustrationSettingsRow(Contract):
     chat_id: RecordId
-    mode: IllustrationMode = "off"
-    image_workflow_id: RecordId | None = None
     focus: list[str] = Field(default_factory=list)
 
 
@@ -44,6 +53,9 @@ class IdentityAppearanceRow(Contract):
 class IllustrationRow(TimestampedRow):
     chat_id: RecordId
     round_id: RecordId
+    item_id: RecordId | None = None
+    item_name: str = ""
+    role: str = ""
     status: IllustrationStatus = "pending"
     seed: Annotated[int, Field(ge=0)]
     focus: list[dict[str, JsonValue]] = Field(default_factory=list)
@@ -57,7 +69,8 @@ class IllustrationRow(TimestampedRow):
 
 
 def register_admin_tables() -> None:
-    for model, row_schema in ((ImageWorkflow, ImageWorkflowRow), (ChatIllustrationSettings, IllustrationSettingsRow),
+    for model, row_schema in ((ImageWorkflow, ImageWorkflowRow), (ImageItem, ImageItemRow),
+                              (ChatIllustrationSettings, IllustrationSettingsRow),
                               (CastMember, CastMemberRow), (IdentityAppearance, IdentityAppearanceRow),
                               (Illustration, IllustrationRow)):
         register_table(model, row_schema)

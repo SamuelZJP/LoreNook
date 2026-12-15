@@ -1,12 +1,23 @@
 import { reactive, watch } from 'vue'
-import type { Illustration, IllustrationMode } from './api'
+import type { Illustration, ItemGranularity, ItemTrigger } from './api'
 
-export const MODE_LABELS: Record<IllustrationMode, string> = {
-  off: '关闭',
+export const TRIGGER_LABELS: Record<ItemTrigger, string> = {
   every_round: '每回合',
-  scene_change: '场景变化时（地点或日期改变）',
+  scene_change: '场景变化时',
   manual: '仅手动',
 }
+
+export const GRANULARITY_LABELS: Record<ItemGranularity, string> = {
+  scene: '全场景单张',
+  per_role: '在场角色逐人',
+}
+
+/** One image's place in a round: item and role. A deleted item's images keep its name. */
+export const slotKey = (i: Pick<Illustration, 'round_id' | 'item_id' | 'item_name' | 'role'>) =>
+  `${i.round_id}|${i.item_id ?? `deleted:${i.item_name}`}|${i.role}`
+
+/** How an image is labelled: its item, and its role for a per-role image. */
+export const slotLabel = (i: Pick<Illustration, 'item_name' | 'role'>) => (i.role ? `${i.item_name} · ${i.role}` : i.item_name)
 
 /** Beyond this, image models usually get noticeably worse. Only a warning. */
 export const FOCUS_SOFT_LIMIT = 2

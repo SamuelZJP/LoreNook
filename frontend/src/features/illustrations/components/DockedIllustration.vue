@@ -1,21 +1,17 @@
 <script setup lang="ts">
 import { useChatIllustrations } from '../useChatIllustrations'
-import IllustrationPlate from './IllustrationPlate.vue'
+import RoundPlate from './RoundPlate.vue'
 
-/** The panel's illustration while it is docked: the round being read, cross-fading as reading moves on. */
+/** The panel's plate while it is docked: the round being read, cross-fading as reading moves on. */
 const c = useChatIllustrations()
 </script>
 
 <template>
   <div v-if="c.docked.value && c.current.value" class="docked">
     <Transition name="swap" mode="out-in">
-      <IllustrationPlate
-        :key="c.current.value.id" fixed :chat-id="c.chatId.value" :illustration="c.current.value"
-        :progress="c.progress.value[c.current.value.id]" :busy="c.busy(c.current.value.round_id)"
-        @open="c.viewing.value = c.current.value!.id" @regenerate="c.illustrate(c.current.value!.round_id)"
-        @prompt="c.promptOf.value = c.current.value" @focus="c.choosingFocus.value = c.current.value!.round_id"
-        @hide="c.setHidden(c.current.value!, $event)"
-      />
+      <div :key="c.current.value">
+        <RoundPlate fixed :round-id="c.current.value" />
+      </div>
     </Transition>
   </div>
 </template>

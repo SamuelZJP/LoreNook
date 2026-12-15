@@ -7,7 +7,8 @@ from backend.illustrations.placeholders import validate_workflow
 from backend.schemas.common import Contract, Name, PatchContract
 from backend.schemas.models import validate_base_url
 
-IllustrationMode = Literal["off", "every_round", "scene_change", "manual"]
+ItemGranularity = Literal["scene", "per_role"]
+ItemTrigger = Literal["every_round", "scene_change", "manual"]
 IllustrationStatus = Literal["pending", "rendering", "ready", "failed"]
 ACTIVE_STATUSES = ("pending", "rendering")
 ImageSize = Annotated[int, Field(ge=64, le=8192)]
@@ -67,16 +68,42 @@ class ImageWorkflowImport(Contract):
 
 
 class IllustrationSettings(Contract):
-    mode: IllustrationMode = "off"
-    image_workflow_id: str | None = None
-    # Main characters; empty means the default. More than two is allowed, the UI warns.
+    # Main characters of scene items; empty means the default. More than two is allowed, the UI warns.
     focus: list[str] = Field(default_factory=list)
 
 
+class ImageItemInput(Contract):
+    # Present for an existing item, so its images stay with it across edits.
+    id: str | None = None
+    name: Name
+    granularity: ItemGranularity = "scene"
+    trigger: ItemTrigger = "manual"
+    image_workflow_id: str
+
+
+class ImageItemRead(Contract):
+    id: str
+    name: str
+    granularity: ItemGranularity
+    trigger: ItemTrigger
+    image_workflow_id: str
+
+
+class ImageItemsReplace(Contract):
+    items: list[ImageItemInput]
+
+
+class ImageItemSetup(Contract):
+    name: Name
+    granularity: ItemGranularity = "scene"
+    trigger: ItemTrigger = "manual"
+    # A library workflow; each one named is copied into the chat once.
+    image_workflow_id: str
+
+
 class IllustrationSetup(Contract):
-    """Library resources for a new chat; the workflow is copied into it."""
-    mode: IllustrationMode
-    image_workflow_id: str | None = None
+    """Image items for a new chat, made from library workflows."""
+    items: list[ImageItemSetup] = Field(default_factory=list)
 
 
 class CastMemberInput(Contract):
@@ -111,20 +138,38 @@ class FocusOption(Contract):
 
 
 class FocusOptions(Contract):
-    """Everyone who can be a main character in this chat, and who is the current default (empty: decided from the story)."""
+    """Everyone who can be a main character in this chat, and who is the current default (empty: decided from the story).
+
+    `roles` are the card's main roles as per_role items draw them: by the cast member of the same name, if any."""
     options: list[FocusOption]
     default: list[str]
+    roles: list[FocusOption] = Field(default_factory=list)
 
 
 class IllustrationRequest(Contract):
-    # Main characters for this attempt only; absent means the chat's choice.
+    """One image: a slot of the round."""
+    item_id: str
+    # The main role, for a per_role item only.
+    role: str = ""
+    # Main characters for this attempt only, scene items only; absent means the chat's choice.
     focus: list[str] | None = None
+
+
+class IllustrationSlot(Contract):
+    """What a round can draw now: every scene item, and every per_role item once for each present role."""
+    item_id: str
+    item_name: str
+    granularity: ItemGranularity
+    role: str
 
 
 class IllustrationRead(Contract):
     id: str
     chat_id: str
     round_id: str
+    item_id: str | None
+    item_name: str
+    role: str
     status: IllustrationStatus
     seed: int
     focus: list[dict[str, JsonValue]]
@@ -151,6 +196,8 @@ class IllustrationPatch(PatchContract):
 
 
 class IllustrationPrompt(Contract):
+    item_name: str
+    role: str
     image_workflow_id: str
     focus: list[str]
     prompt: str
@@ -166,7 +213,9 @@ class Subject(Contract):
 
 
 class IllustrationContext(Contract):
-    """Everything one generation reads, captured in a single database read."""
+    """Everything one generation reads, captured in a single database read; a per_role image's already narrowed."""
+    item_name: str
+    role: str
     user_input: str
     ai_output: str
     state: dict[str, JsonValue]

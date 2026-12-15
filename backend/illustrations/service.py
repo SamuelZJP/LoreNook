@@ -2,12 +2,12 @@ from sqlalchemy import select
 
 from backend.illustrations.errors import IllustrationError
 from backend.illustrations.models import (
-    CastMember, ChatIllustrationSettings, IdentityAppearance, Illustration, ImageWorkflow,
+    CastMember, ChatIllustrationSettings, IdentityAppearance, Illustration, ImageItem, ImageWorkflow,
 )
 from backend.illustrations.schemas import (
     FOCUS_CHAR, FOCUS_USER, AppearanceInput, CastMemberInput, CastMemberRead, FocusOption, FocusOptions,
-    IllustrationPatch, IllustrationRead, IllustrationSettings, IllustrationSetup, ImageWorkflowCreate,
-    ImageWorkflowPatch, ImageWorkflowRead, Subject,
+    IllustrationPatch, IllustrationRead, IllustrationSettings, IllustrationSetup, ImageItemInput, ImageItemRead,
+    ImageWorkflowCreate, ImageWorkflowPatch, ImageWorkflowRead, Subject,
 )
 from backend.modules.media import MEDIA_NAME
 from backend.repository.models import Character, Chat, UserIdentity
@@ -46,8 +46,9 @@ class ImageWorkflowService:
 
     def delete(self, workflow_id: str) -> None:
         record = self.repository.get_owned(ImageWorkflow, workflow_id, self.chat_id)
-        if self.chat_id is not None and IllustrationService(self.repository).settings(self.chat_id).image_workflow_id == workflow_id:
-            raise ConflictError("请先在插图设置中切换或清空该图像工作流")
+        if self.chat_id is not None and any(item.image_workflow_id == workflow_id
+                                            for item in IllustrationService(self.repository).items(self.chat_id)):
+            raise ConflictError("请先在插图设置中删除使用该工作流的图项，或为它们换一个工作流")
         self.repository.delete(record)
 
     def import_source(self, source_id: str) -> ImageWorkflowRead:
@@ -127,9 +128,22 @@ class CastService:
         cast, char, user = self._subjects(chat_id)
         # A multi-protagonist card's name is not a person, so it is only offered without a cast.
         people = [*(cast or [char]), user]
-        return FocusOptions(options=[FocusOption(id=p.id, name=p.name, has_reference=p.reference_image is not None,
-                                                has_appearance=bool(p.appearance.strip())) for p in people],
-                            default=[] if cast else [char.id])
+
+        def option(p: Subject) -> FocusOption:
+            return FocusOption(id=p.id, name=p.name, has_reference=p.reference_image is not None,
+                               has_appearance=bool(p.appearance.strip()))
+        roles = [self.role_subject(chat_id, name) for name in self.roles(chat_id)]
+        return FocusOptions(options=[option(p) for p in people], default=[] if cast else [char.id],
+                            roles=[option(p) for p in roles])
+
+    def roles(self, chat_id: str) -> list[str]:
+        """The card's main roles, in roster order."""
+        return list(self.repository.get(Character, self.repository.owner_id(chat_id, Character)).roles)
+
+    def role_subject(self, chat_id: str, role: str) -> Subject:
+        """A main role as a per_role image draws it: the cast member of the same name, or only its name."""
+        cast, _, _ = self._subjects(chat_id)
+        return next((p for p in cast if p.name == role), Subject(id=f"role:{role}", name=role))
 
     def resolve_focus(self, chat_id: str, requested: list[str]) -> tuple[list[Subject], list[Subject]]:
         """(main characters, everyone else). Choices that no longer exist are dropped.
@@ -157,8 +171,6 @@ class IllustrationService:
 
     def replace_settings(self, chat_id: str, payload: IllustrationSettings) -> IllustrationSettings:
         self.repository.get(Chat, chat_id)
-        if payload.image_workflow_id is not None:
-            self.repository.get_owned(ImageWorkflow, payload.image_workflow_id, chat_id)
         record = self.repository.session.get(ChatIllustrationSettings, chat_id)
         if record is None:
             record = self.repository.add(ChatIllustrationSettings(chat_id=chat_id))
@@ -167,10 +179,43 @@ class IllustrationService:
         self.repository.session.flush()
         return self.settings(chat_id)
 
-    def setup(self, chat_id: str, payload: IllustrationSetup) -> IllustrationSettings:
-        workflow_id = (ImageWorkflowService(self.repository, chat_id).import_source(payload.image_workflow_id).id
-                       if payload.image_workflow_id is not None else None)
-        return self.replace_settings(chat_id, IllustrationSettings(mode=payload.mode, image_workflow_id=workflow_id))
+    def _items(self, chat_id: str) -> list[ImageItem]:
+        return list(self.repository.session.scalars(select(ImageItem).where(ImageItem.chat_id == chat_id)
+                                                    .order_by(ImageItem.order, ImageItem.id)))
+
+    def items(self, chat_id: str) -> list[ImageItemRead]:
+        self.repository.get(Chat, chat_id)
+        return [ImageItemRead.model_validate(record) for record in self._items(chat_id)]
+
+    def replace_items(self, chat_id: str, items: list[ImageItemInput]) -> list[ImageItemRead]:
+        """The whole list in order. An item left out is deleted; its images stay, under the name they had."""
+        self.repository.get(Chat, chat_id)
+        existing = {record.id: record for record in self._items(chat_id)}
+        kept = {item.id for item in items if item.id is not None}
+        if kept - set(existing):
+            raise ConflictError("图项已变化，请刷新后再保存")
+        for item in items:
+            self.repository.get_owned(ImageWorkflow, item.image_workflow_id, chat_id)
+        for record_id, record in existing.items():
+            if record_id not in kept:
+                self.repository.delete(record)
+        for order, item in enumerate(items):
+            values = {"order": order, **item.model_dump(exclude={"id"})}
+            if item.id is None:
+                self.repository.add(ImageItem(chat_id=chat_id, **values))
+            else:
+                for name, value in values.items():
+                    setattr(existing[item.id], name, value)
+        self.repository.session.flush()
+        return self.items(chat_id)
+
+    def setup(self, chat_id: str, payload: IllustrationSetup) -> list[ImageItemRead]:
+        workflows = ImageWorkflowService(self.repository, chat_id)
+        copies = {source: workflows.import_source(source).id
+                  for source in dict.fromkeys(item.image_workflow_id for item in payload.items)}
+        return self.replace_items(chat_id, [ImageItemInput(**item.model_dump(exclude={"image_workflow_id"}),
+                                                           image_workflow_id=copies[item.image_workflow_id])
+                                            for item in payload.items])
 
     def list(self, chat_id: str) -> list[IllustrationRead]:
         self.repository.get(Chat, chat_id)

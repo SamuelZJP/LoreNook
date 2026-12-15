@@ -36,6 +36,7 @@ ALLOWED: frozenset[tuple[str, str]] = frozenset({
     ("PUT", CHAT + "/recall-settings"),
     ("POST", CHAT + "/recall-setup"),
     ("PUT", CHAT + "/illustration-settings"),
+    ("PUT", CHAT + "/image-items"),
     ("POST", CHAT + "/illustration-setup"),
     ("POST", ROUND + "/illustrations"),
     ("POST", ROUND + "/illustration-prompt"),
@@ -45,7 +46,7 @@ ALLOWED: frozenset[tuple[str, str]] = frozenset({
 # Writes that use up the demo's allowance: route → (used column, limit column, message).
 COUNTED = {
     ("POST", CHAT + "/writing"): ("rounds_used", "rounds_limit", "体验的写作次数已用完"),
-    # Drawn on request. Automatic drawing follows archived rounds, so the round allowance bounds it.
+    # Drawn on request, one image each. Automatic drawing follows archived rounds, so the round allowance bounds it.
     ("POST", ROUND + "/illustrations"): ("images_used", "images_limit", "体验的生图次数已用完"),
 }
 

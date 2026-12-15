@@ -12,7 +12,8 @@ const props = defineProps<{ chatId: string }>()
 const qc = useQueryClient()
 const workflows = useQuery({ queryKey: computed(() => ['workflows', props.chatId]), queryFn: () => illustrationApi.workflows({ chatId: props.chatId }) })
 const library = useQuery({ queryKey: ['workflows', null], queryFn: () => illustrationApi.workflows({ chatId: null }) })
-const settings = useQuery({ queryKey: computed(() => ['illustration-settings', props.chatId]), queryFn: () => illustrationApi.settings(props.chatId) })
+const items = useQuery({ queryKey: computed(() => ['image-items', props.chatId]), queryFn: () => illustrationApi.items(props.chatId) })
+const used = computed(() => new Set((items.data.value ?? []).map((i) => i.image_workflow_id)))
 
 const editing = ref<{ id: string | null } | null>(null)
 const importing = ref('')
@@ -38,7 +39,7 @@ async function importSource() {
       <div class="ellipsis">{{ w.name }}</div>
       <div class="faint ellipsis mono small">{{ w.width }}×{{ w.height }}</div>
     </div>
-    <span v-if="w.id === settings.data.value?.image_workflow_id" class="badge accent">使用中</span>
+    <span v-if="used.has(w.id)" class="badge accent">使用中</span>
     <Pencil class="ic" />
   </button>
   <div v-if="library.data.value?.length" class="row">

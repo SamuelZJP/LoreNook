@@ -2,8 +2,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Maximize2, RefreshCw, FileText, EyeOff, Image as ImageIcon, AlertTriangle, PenTool, Sparkles, Users, MoreHorizontal, X } from 'lucide-vue-next'
 import { illustrationApi, type Illustration, type IllustrationProgress } from '../api'
+import { slotLabel } from '../lib'
 
-/** One round's illustration, framed as a book plate at the head of its reading page. */
+/** One image of a round, framed as a book plate at the head of its reading page. */
 const props = defineProps<{
   chatId: string; illustration: Illustration; progress?: IllustrationProgress; busy?: boolean
   /** A fixed 4:3 frame filled edge to edge, for the docked panel; the image is cropped, full view shows it whole. */
@@ -12,6 +13,10 @@ const props = defineProps<{
 const emit = defineEmits<{ open: []; regenerate: []; focus: []; prompt: []; hide: [hidden: boolean] }>()
 
 const it = computed(() => props.illustration)
+// A deleted item's images can't be redrawn; only scene images have main characters to change.
+const canRedraw = computed(() => !!it.value.item_id)
+const canFocus = computed(() => canRedraw.value && !it.value.role)
+const label = computed(() => slotLabel(it.value) || '插图')
 const frameStyle = computed(() => (props.fixed
   ? { aspectRatio: '4 / 3' }
   : { aspectRatio: `${it.value.width} / ${it.value.height}`, '--plate-ratio': it.value.width / it.value.height }))
@@ -57,15 +62,15 @@ const steps = computed(() => {
 <template>
   <!-- Hidden: a thin line that can bring it back -->
   <button v-if="it.hidden" class="hidden-strip" type="button" @click="emit('hide', false)">
-    <span class="rule" /><ImageIcon /><span>插图已隐藏 · 点此显示</span><span class="rule" />
+    <span class="rule" /><ImageIcon /><span>{{ label }}已隐藏 · 点此显示</span><span class="rule" />
   </button>
 
   <!-- Failed: one quiet line, never a large error box -->
   <div v-else-if="it.status === 'failed'" class="failed">
     <AlertTriangle class="warn-ic" />
-    <span class="grow">插图未能生成 · <span class="muted-ink">{{ it.error }}</span></span>
-    <button class="btn small paper" type="button" :disabled="busy" @click="emit('regenerate')">重试</button>
-    <button class="btn ghost small paper-ghost" type="button" :disabled="busy" @click="emit('focus')">换人物</button>
+    <span class="grow">{{ label }}未能生成 · <span class="muted-ink">{{ it.error }}</span></span>
+    <button v-if="canRedraw" class="btn small paper" type="button" :disabled="busy" @click="emit('regenerate')">重试</button>
+    <button v-if="canFocus" class="btn ghost small paper-ghost" type="button" :disabled="busy" @click="emit('focus')">换人物</button>
     <button v-if="it.prompt" class="btn ghost small paper-ghost" type="button" @click="emit('prompt')">提示词</button>
     <button class="btn ghost small paper-ghost" type="button" @click="emit('hide', true)">隐藏</button>
   </div>
@@ -82,7 +87,7 @@ const steps = computed(() => {
         <div v-else class="working" role="status">
           <PenTool v-if="status === 'rendering'" class="pulse" />
           <Sparkles v-else class="pulse" />
-          <span class="working-title">{{ status === 'rendering' ? '正在绘制插图' : '正在准备插图' }}</span>
+          <span class="working-title">{{ status === 'rendering' ? '正在绘制' : '正在准备' }}{{ label }}</span>
           <span class="steps">
             <span v-for="s in steps" :key="s.label" :class="{ active: s.active }">{{ s.label }}{{ s.done ? ' ✓' : '' }}</span>
           </span>
@@ -96,10 +101,10 @@ const steps = computed(() => {
           <X v-if="actionsOpen" /><MoreHorizontal v-else />
         </button>
         <button type="button" aria-label="全屏查看" title="全屏查看" @click="emit('open')"><Maximize2 /></button>
-        <button type="button" aria-label="重新生成" title="重新生成" :disabled="busy" @click="emit('regenerate')"><RefreshCw /></button>
-        <button type="button" aria-label="换人物重新生成" title="换人物重新生成" :disabled="busy" @click="emit('focus')"><Users /></button>
+        <button v-if="canRedraw" type="button" aria-label="重绘这一张" title="重绘这一张" :disabled="busy" @click="emit('regenerate')"><RefreshCw /></button>
+        <button v-if="canFocus" type="button" aria-label="换人物重绘" title="换人物重绘" :disabled="busy" @click="emit('focus')"><Users /></button>
         <button type="button" aria-label="查看提示词" title="查看提示词" @click="emit('prompt')"><FileText /></button>
-        <button type="button" aria-label="隐藏插图" title="隐藏插图" @click="emit('hide', true)"><EyeOff /></button>
+        <button type="button" aria-label="隐藏这一张" title="隐藏这一张" @click="emit('hide', true)"><EyeOff /></button>
       </div>
     </div>
   </figure>

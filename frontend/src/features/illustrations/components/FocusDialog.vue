@@ -17,7 +17,7 @@ const focus = ref(props.current.map((p) => String(p.id)))
 </script>
 
 <template>
-  <ModalDialog title="换人物重新生成" width="420px" @close="emit('close')">
+  <ModalDialog title="换人物重绘" width="420px" @close="emit('close')">
     <ErrorBox v-if="options.error.value" :error="options.error.value" title="读取失败" />
     <FocusPicker v-else-if="options.data.value" v-model="focus" :options="options.data.value" />
     <template #footer>

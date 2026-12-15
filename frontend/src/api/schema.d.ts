@@ -1433,6 +1433,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chats/{chat_id}/image-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Items */
+        get: operations["read_items_api_chats__chat_id__image_items_get"];
+        /** Replace Items */
+        put: operations["replace_items_api_chats__chat_id__image_items_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chats/{chat_id}/illustration-setup": {
         parameters: {
             query?: never;
@@ -1487,6 +1505,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chats/{chat_id}/rounds/{round_id}/illustration-slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Slots */
+        get: operations["slots_api_chats__chat_id__rounds__round_id__illustration_slots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chats/{chat_id}/rounds/{round_id}/illustrations": {
         parameters: {
             query?: never;
@@ -1498,7 +1533,7 @@ export interface paths {
         put?: never;
         /**
          * Generate
-         * @description Queue a new attempt; earlier attempts are kept and the newest is shown.
+         * @description Queue a new attempt for one slot; earlier attempts are kept and the newest is shown.
          */
         post: operations["generate_api_chats__chat_id__rounds__round_id__illustrations_post"];
         delete?: never;
@@ -2490,12 +2525,16 @@ export interface components {
         /**
          * FocusOptions
          * @description Everyone who can be a main character in this chat, and who is the current default (empty: decided from the story).
+         *
+         *     `roles` are the card's main roles as per_role items draw them: by the cast member of the same name, if any.
          */
         FocusOptions: {
             /** Options */
             options: components["schemas"]["FocusOption"][];
             /** Default */
             default: string[];
+            /** Roles */
+            roles?: components["schemas"]["FocusOption"][];
         };
         /** FullRoundMemory */
         FullRoundMemory: {
@@ -2586,6 +2625,10 @@ export interface components {
         };
         /** IllustrationPrompt */
         IllustrationPrompt: {
+            /** Item Name */
+            item_name: string;
+            /** Role */
+            role: string;
             /** Image Workflow Id */
             image_workflow_id: string;
             /** Focus */
@@ -2603,6 +2646,12 @@ export interface components {
             chat_id: string;
             /** Round Id */
             round_id: string;
+            /** Item Id */
+            item_id: string | null;
+            /** Item Name */
+            item_name: string;
+            /** Role */
+            role: string;
             /**
              * Status
              * @enum {string}
@@ -2634,36 +2683,114 @@ export interface components {
              */
             created_at: string;
         };
-        /** IllustrationRequest */
+        /**
+         * IllustrationRequest
+         * @description One image: a slot of the round.
+         */
         IllustrationRequest: {
+            /** Item Id */
+            item_id: string;
+            /**
+             * Role
+             * @default
+             */
+            role: string;
             /** Focus */
             focus?: string[] | null;
         };
         /** IllustrationSettings */
         IllustrationSettings: {
-            /**
-             * Mode
-             * @default off
-             * @enum {string}
-             */
-            mode: "off" | "every_round" | "scene_change" | "manual";
-            /** Image Workflow Id */
-            image_workflow_id?: string | null;
             /** Focus */
             focus?: string[];
         };
         /**
          * IllustrationSetup
-         * @description Library resources for a new chat; the workflow is copied into it.
+         * @description Image items for a new chat, made from library workflows.
          */
         IllustrationSetup: {
+            /** Items */
+            items?: components["schemas"]["ImageItemSetup"][];
+        };
+        /**
+         * IllustrationSlot
+         * @description What a round can draw now: every scene item, and every per_role item once for each present role.
+         */
+        IllustrationSlot: {
+            /** Item Id */
+            item_id: string;
+            /** Item Name */
+            item_name: string;
             /**
-             * Mode
+             * Granularity
              * @enum {string}
              */
-            mode: "off" | "every_round" | "scene_change" | "manual";
+            granularity: "scene" | "per_role";
+            /** Role */
+            role: string;
+        };
+        /** ImageItemInput */
+        ImageItemInput: {
+            /** Id */
+            id?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Granularity
+             * @default scene
+             * @enum {string}
+             */
+            granularity: "scene" | "per_role";
+            /**
+             * Trigger
+             * @default manual
+             * @enum {string}
+             */
+            trigger: "every_round" | "scene_change" | "manual";
             /** Image Workflow Id */
-            image_workflow_id?: string | null;
+            image_workflow_id: string;
+        };
+        /** ImageItemRead */
+        ImageItemRead: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Granularity
+             * @enum {string}
+             */
+            granularity: "scene" | "per_role";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "every_round" | "scene_change" | "manual";
+            /** Image Workflow Id */
+            image_workflow_id: string;
+        };
+        /** ImageItemSetup */
+        ImageItemSetup: {
+            /** Name */
+            name: string;
+            /**
+             * Granularity
+             * @default scene
+             * @enum {string}
+             */
+            granularity: "scene" | "per_role";
+            /**
+             * Trigger
+             * @default manual
+             * @enum {string}
+             */
+            trigger: "every_round" | "scene_change" | "manual";
+            /** Image Workflow Id */
+            image_workflow_id: string;
+        };
+        /** ImageItemsReplace */
+        ImageItemsReplace: {
+            /** Items */
+            items: components["schemas"]["ImageItemInput"][];
         };
         /** ImageWorkflowCreate */
         ImageWorkflowCreate: {
@@ -7541,6 +7668,72 @@ export interface operations {
             };
         };
     };
+    read_items_api_chats__chat_id__image_items_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chat_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageItemRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_items_api_chats__chat_id__image_items_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chat_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImageItemsReplace"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageItemRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     setup_api_chats__chat_id__illustration_setup_post: {
         parameters: {
             query?: never;
@@ -7562,7 +7755,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["IllustrationSettings"];
+                    "application/json": components["schemas"]["ImageItemRead"][];
                 };
             };
             /** @description Validation Error */
@@ -7636,6 +7829,38 @@ export interface operations {
             };
         };
     };
+    slots_api_chats__chat_id__rounds__round_id__illustration_slots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chat_id: string;
+                round_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IllustrationSlot"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     generate_api_chats__chat_id__rounds__round_id__illustrations_post: {
         parameters: {
             query?: never;
@@ -7646,9 +7871,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": components["schemas"]["IllustrationRequest"] | null;
+                "application/json": components["schemas"]["IllustrationRequest"];
             };
         };
         responses: {
@@ -7682,9 +7907,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": components["schemas"]["IllustrationRequest"] | null;
+                "application/json": components["schemas"]["IllustrationRequest"];
             };
         };
         responses: {

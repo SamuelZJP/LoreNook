@@ -24,7 +24,8 @@ The concepts, rules and reasons behind the code. For *how* something is implemen
 | Archiving | The steps that run after the user confirms a round: world engine → round summary → episode → role episodes. |
 | Image workflow | A ComfyUI workflow with placeholders for what LoreNook provides. |
 | Cast | The people on a character card who can be drawn, each with an appearance and optional reference image. |
-| Main characters | Who an illustration centers on, chosen from the cast and the user identity. |
+| Image item | One kind of image a chat draws per round: a name, a granularity (the whole scene, or each present role) and a workflow. |
+| Main characters | Who a whole-scene image centers on, chosen from the cast and the user identity. |
 | Status bar | Character-authored HTML at the foot of a reply, drawn from the state that round ended in. |
 | Character card file | A character exported as one `.lorenook` file, importable as a new library character. |
 | User | A built-in account (administrator or user). There is no sign-up; users are created on the command line. |
@@ -259,11 +260,22 @@ function parse(response)  { return 'full AI output text'; }  // throw Error to f
 
 ## Illustrations
 
-An optional illustration per archived round: LoreNook sends the round's context and reference images to a local ComfyUI, the workflow turns them into an image, the chat shows it. Only locally deployed ComfyUI is supported.
+Optional illustrations per archived round: LoreNook sends the round's context and reference images to a local ComfyUI, the workflow turns them into images, the chat shows them. Only locally deployed ComfyUI is supported.
 
-LoreNook decides when to illustrate and who is central, and states what happened. It doesn't write image prompts: enhancement, image reverse-inference and external model calls belong to ComfyUI nodes.
+LoreNook decides when to illustrate, who each image is of, and what context it gets, and states what happened. What an image shows is the workflow's business: LoreNook doesn't write image prompts; enhancement, image reverse-inference and external model calls belong to ComfyUI nodes.
 
 It is a separate feature: `backend/illustrations/` and `frontend/src/features/illustrations/`. The feature depends on the core, never the reverse. The core connects to it only through the list in `backend/features.py` and the generic hooks in `shared/hooks.py` (round archived, chat created, chat deleted). The feature registers its own tables with data management. On the frontend, core views place a few of its components and otherwise know nothing about it. It keeps its own tables and endpoints; chat responses don't include it.
+
+### Image items
+
+A chat's **image items** are an ordered list; a chat without any has illustrations off. Each has:
+
+- **Name**, free, e.g. 全景图, 手部特写.
+- **Granularity**: `scene` (one image of the whole round) or `per_role` (one image per main role present in the round, `世界.在场`, in roster order; the user's persona is not one). A card without main roles gets no per-role images.
+- **Trigger**: `every_round`, `scene_change` or `manual`. `scene_change` fires when `世界.地点` or `世界.日期` differs from the previous round's state (the initial state for round 1), or when the item has no image yet. Pausing an item means setting it to `manual`.
+- **Image workflow**: one of the chat's workflows, which also gives the size. A workflow an item uses can't be deleted.
+
+An image's **slot** is (round, item, role; no role for `scene`). Deleting an item keeps its images, under the name they had, but they can't be redrawn. The new-chat form edits the same list from library workflows; a chat template carries it, and each workflow it names is imported once.
 
 ### Image workflows
 
@@ -275,15 +287,16 @@ An image workflow is a library resource (imported into chats as a copy) holding 
   - `{{seed}}`, `{{width}}`, `{{height}}` are numbers.
 - **The prompt** has a fixed format with no instructions, since those live in the workflow: `## 用户输入`, `## 剧情内容`, `## 状态信息`, `## 人物外貌`, `## 中心人物`, then a closing line asking for the prompt text. Character definitions aren't included.
 - **人物外貌** lists main characters first, then everyone else. Each entry is `<名字>…</名字>` with `参考图：图 N` if an image was sent, then the appearance. Someone with neither is left out.
+- **A per-role image's context is narrowed to its role**: the story text stays whole, so the workflow can find the moment, but `## 状态信息` holds only `世界` (without `在场`) and the role's own object, and `## 人物外貌`, `## 中心人物` and `{{images}}` hold only the role. Its appearance and reference image come from the cast member of the same name; without one it has only its name, and the settings warn.
 - **Size**: the workflow's width and height fields reserve the plate's space, so a workflow should take its size from `{{width}}` and `{{height}}` rather than fix its own. The editor warns otherwise.
 - **Prompt enhancement nodes** should take `{{seed}}`: ComfyUI caches a node whose inputs didn't change, so regenerating would reuse the same prompt.
 
 ### Cast and main characters
 
 - A **cast** (画像人物) belongs to a character card: name, appearance, optional reference image. A multi-protagonist card lists each protagonist; the card's own name isn't a person. A user identity has one appearance and optional reference image. Both are copied into chats with their owner.
-- **Main characters** decide who `## 中心人物` names and whose reference images come first. With no choice and a cast, `## 中心人物` holds a fixed line asking the workflow to pick them from the story; a card without a cast is its own default. A chat's manual choice overrides the default, and one attempt can override both when regenerating.
+- **Main characters** apply to `scene` items only. They decide who `## 中心人物` names and whose reference images come first. With no choice and a cast, `## 中心人物` holds a fixed line asking the workflow to pick them from the story; a card without a cast is its own default. A chat's manual choice overrides the default, and one attempt can override both when regenerating.
 - **More than two is allowed and warned about**: models usually do best with one or two. A main character with neither appearance nor reference image is also warned about.
-- **Reference images**: `{{images}}` carries everyone's, not just the main characters', because the workflow decides who appears. Up to 8 are sent, and people sharing a file share a number. A missing image is not an error, and a workflow without `{{images}}` gets none.
+- **Reference images**: a `scene` image's `{{images}}` carries everyone's, not just the main characters', because the workflow decides who appears. Up to 8 are sent, and people sharing a file share a number. A missing image is not an error, and a workflow without `{{images}}` gets none.
 
 ### Uploads
 
@@ -291,23 +304,24 @@ Avatars and reference images are uploaded through `/api/media` (PNG, JPEG, WebP;
 
 ### Jobs
 
-- Per-chat settings: mode (`off` / `every_round` / `scene_change` / `manual`), image workflow, main characters. Manual generation needs any mode except `off`.
-- `scene_change` triggers when `世界.地点` or `世界.日期` differs from the previous round's state (the initial state for round 1), or when the chat has no illustration yet.
-- A job runs after its archive completes, in a single in-process queue (`pending → rendering → ready | failed`). **It never blocks the next round** and never shows as an archive error. One active job per round. Jobs don't survive a restart; unfinished ones are marked failed at startup.
+- After an archive completes, every item whose trigger fires queues its images: one for `scene`, one per present role for `per_role`, in item order.
+- A job is one image. Jobs run in a single in-process queue (`pending → rendering → ready | failed`). **It never blocks the next round** and never shows as an archive error. One active job per slot. Jobs don't survive a restart; unfinished ones are marked failed at startup.
+- **One request draws one image**: a slot, given as item and role. The round's drawable slots (items × present roles) are listed for the UI, which requests each missing one when asked for a whole item or for everything.
 - **Live progress.** While rendering, the backend reads ComfyUI's WebSocket (current node, sampler steps) and streams each running job's state to the open chat as server-sent events. Progress is in memory only and purely informative: the outcome always comes from ComfyUI's history, so without a socket a job still finishes, just without the bar. The stream is open only while a job runs, and a slow list refetch covers a stream that can't get through.
-- Regenerate adds a new attempt; earlier attempts are kept and the newest is shown.
+- Redrawing adds a new attempt to that slot only; earlier attempts are kept and the newest is shown. A per-role slot keeps its role even if a re-archive changed who was present.
 - Generated files live under `LORENOOK_IMAGE_DIRECTORY` (default `data/images`), one folder per chat, removed with the chat.
 
 ### Display
 
-- **Inline plate.** The image is shown at the head of its round, inside the reading page, framed like a book plate, above the round's scene line. Space is reserved at the workflow's aspect ratio, so the page doesn't jump when the image arrives; a portrait image narrows the plate rather than being cropped.
-- **Full-screen scene view.** Clicking a plate opens it full-screen with the caption and round summary; the chat's illustrations can be browsed in round order.
-- **Ambient backdrop** (preference: off / subtle / strong, default off): the latest illustration, blurred and dimmed, behind the chat column. Always off on phones.
-- Per-plate actions: regenerate, change main characters, hide, view prompt. On touch screens they fold into one toggle so they don't cover the image.
+- **Inline plate.** A round's images share one plate at the head of its reading page, framed like a book plate, above the round's scene line. The plate shows one selected image, by default the first slot that isn't hidden; space is reserved at its workflow's aspect ratio, and a portrait image narrows the plate rather than being cropped.
+- **Strip.** With more than one slot (or more items to draw), a strip above the image, so it stays put when a taller image is picked, groups the round's slots by item, a per-role slot labelled with its role; each shows whether it is drawing, failed or hidden, and selecting one shows it above. Its `+` draws an item, or everything, the round doesn't have yet. When every slot is hidden, the plate is a thin line that brings them back.
+- **Full-screen scene view.** Clicking a plate opens it full-screen with the caption (item, role) and round summary; the chat's visible images are browsed in order of round, item, role, with a strip of them below, a gap between rounds.
+- **Ambient backdrop** (preference: off / subtle / strong, default off): the latest round's first ready `scene` image (any image if none), blurred and dimmed, behind the chat column. Always off on phones.
+- Per-image actions apply to the selected image: full screen, redraw, change main characters (`scene` only), view prompt, hide. On touch screens they fold into one toggle so they don't cover the image.
 
 ## Reading a round
 
-A reply's reading page is, top to bottom: the illustration (if any), the **scene line**, the body, the status bar (if any), then the round's buttons.
+A reply's reading page is, top to bottom: the illustrations (if any), the **scene line**, the body, the status bar (if any), then the round's buttons.
 
 - **Scene line**: `日期 · 时间 · 地点` from `世界` of the state the round ended in, sent as the round's `scene`. Never parsed from the summary, so it doesn't depend on how the model wrote the header. Absent until the world engine has saved the round's state.
 - **Height cap** (browser preference, % of the chat area, default 100, can be off): past it, only the body scrolls, so the illustration and status bar stay in view. The body keeps a few lines at least, so a tall illustration can push a reply past the cap.

@@ -3,20 +3,17 @@ import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import type { ChatDetail } from '@/api/endpoints'
 import { illustrationApi } from '../api'
-import { MODE_LABELS } from '../lib'
 
-/** The illustration row's summary: when pictures are made, and whether anything is missing. */
+/** The illustration row's summary: the chat's image items. */
 const props = defineProps<{ chat: ChatDetail }>()
-const settings = useQuery({ queryKey: computed(() => ['illustration-settings', props.chat.id]), queryFn: () => illustrationApi.settings(props.chat.id) })
-const mode = computed(() => settings.data.value?.mode ?? 'off')
-const label = computed(() => MODE_LABELS[mode.value].replace(/（.*）$/, ''))
-const missing = computed(() => mode.value !== 'off' && !settings.data.value?.image_workflow_id)
+const items = useQuery({ queryKey: computed(() => ['image-items', props.chat.id]), queryFn: () => illustrationApi.items(props.chat.id) })
+const label = computed(() => {
+  const list = items.data.value ?? []
+  if (!list.length) return '关闭'
+  return list.length > 2 ? `${list.length} 个图项` : list.map((i) => i.name).join('、')
+})
 </script>
 
 <template>
-  <span v-if="settings.data.value">{{ label }}<span v-if="missing" class="warn"> · 未选工作流</span></span>
+  <span v-if="items.data.value">{{ label }}</span>
 </template>
-
-<style scoped>
-.warn { color: var(--warn); }
-</style>

@@ -4,16 +4,22 @@ import { ChevronLeft, ChevronRight, X, Download, FileText, RefreshCw } from 'luc
 import type { RoundRead } from '@/api/endpoints'
 import { illustrationApi, type Illustration } from '../api'
 import { sceneLine } from '@/lib/format'
-import { summaryBody } from '../lib'
+import { slotLabel, summaryBody } from '../lib'
 
-/** Full-screen view of the chat's illustrations in round order. */
+/** Full-screen view of the chat's images in order of round, item and role. */
 const props = defineProps<{ chatId: string; items: { round: RoundRead; illustration: Illustration }[]; startId: string }>()
-const emit = defineEmits<{ close: []; prompt: [roundId: string]; regenerate: [roundId: string] }>()
+const emit = defineEmits<{ close: []; prompt: [item: Illustration]; regenerate: [item: Illustration] }>()
 
 const index = ref(Math.max(0, props.items.findIndex((i) => i.illustration.id === props.startId)))
 watch(() => props.items.length, (n) => { if (index.value >= n) index.value = Math.max(0, n - 1) })
 const current = computed(() => props.items[index.value])
-const text = computed(() => ({ caption: sceneLine(current.value?.round.scene), body: summaryBody(current.value?.round.summary) }))
+const text = computed(() => ({
+  label: current.value ? slotLabel(current.value.illustration) : '',
+  caption: sceneLine(current.value?.round.scene),
+  body: summaryBody(current.value?.round.summary),
+}))
+// Index of the first image of each round after the first, where the strip leaves a gap.
+const roundStarts = computed(() => new Set(props.items.flatMap((item, i) => (i > 0 && props.items[i - 1].round.id !== item.round.id ? [i] : []))))
 const src = (i: Illustration) => illustrationApi.image(props.chatId, i.id)
 
 function go(step: number) {
@@ -47,11 +53,11 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
   <Teleport to="body">
     <div class="viewer" role="dialog" aria-modal="true" aria-label="插图">
       <header>
-        <span class="pos">第 {{ current?.round.round_no }} 回合 · {{ index + 1 }} / {{ items.length }}</span>
+        <span class="pos">第 {{ current?.round.round_no }} 回合<template v-if="text.label"> · {{ text.label }}</template> · {{ index + 1 }} / {{ items.length }}</span>
         <span class="spacer" />
-        <button v-if="current?.illustration.prompt" class="vbtn" type="button" @click="emit('prompt', current.round.id)"><FileText /><span class="label-text">提示词</span></button>
-        <button class="vbtn" type="button" @click="current && emit('regenerate', current.round.id)"><RefreshCw /><span class="label-text">重新生成</span></button>
-        <a v-if="current" class="vbtn icon" :href="src(current.illustration)" :download="`第${current.round.round_no}回合`" aria-label="下载"><Download /></a>
+        <button v-if="current?.illustration.prompt" class="vbtn" type="button" @click="emit('prompt', current.illustration)"><FileText /><span class="label-text">提示词</span></button>
+        <button v-if="current?.illustration.item_id" class="vbtn" type="button" @click="emit('regenerate', current.illustration)"><RefreshCw /><span class="label-text">重绘</span></button>
+        <a v-if="current" class="vbtn icon" :href="src(current.illustration)" :download="`第${current.round.round_no}回合${text.label ? `-${text.label}` : ''}`" aria-label="下载"><Download /></a>
         <button ref="closeButton" class="vbtn icon" type="button" aria-label="关闭" @click="emit('close')"><X /></button>
       </header>
 
@@ -68,8 +74,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
 
       <div v-if="items.length > 1" class="strip">
         <button
-          v-for="(item, i) in items" :key="item.illustration.id" type="button" class="thumb" :class="{ on: i === index }"
-          :aria-label="`第 ${item.round.round_no} 回合插图`" :aria-current="i === index" @click="index = i"
+          v-for="(item, i) in items" :key="item.illustration.id" type="button" class="thumb" :class="{ on: i === index, next: roundStarts.has(i) }"
+          :aria-label="`第 ${item.round.round_no} 回合 · ${slotLabel(item.illustration)}`" :title="slotLabel(item.illustration)"
+          :aria-current="i === index" @click="index = i"
         >
           <img :src="src(item.illustration)" alt="" loading="lazy" />
         </button>
@@ -105,6 +112,8 @@ header { display: flex; align-items: center; gap: var(--space-2); padding: var(-
 .strip { display: flex; justify-content: center; gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-5); overflow-x: auto; }
 .thumb { flex-shrink: 0; width: 84px; height: 56px; padding: 0; border-radius: var(--radius-xs); overflow: hidden; border: 2px solid transparent; background: #1d1b20; cursor: pointer; opacity: 0.55; }
 .thumb.on { border-color: #e4dccd; opacity: 1; }
+/* A new round starts: a little more room before it. */
+.thumb.next { margin-left: var(--space-3); }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 @media (max-width: 640px) {
   .label-text { display: none; }
