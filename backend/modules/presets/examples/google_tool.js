@@ -4,6 +4,7 @@ const fixed = {
     openingModel: '<预设固定内容>',
     openingUser: '<预设固定内容>',
     historyPrefix: '<预设固定内容>',
+    roleMemoryNote: '每段 role_memory 只有该角色本人经历过、知道；别人只能通过被告知或亲眼看到才知道。其中的打算是意图，不必发生。',
     inputPrefix: '<前缀>',
     inputSuffix: '<后缀>',
     filler: '<填充>',
@@ -24,7 +25,11 @@ function build(materials) {
     // The backend assembles memory; the preset only decides its tags and where it goes.
     const memory = materials.memory ? '<memory>\n' + materials.memory + '\n</memory>' : '';
     const first = materials.memory ? '' : materials.first_message;
-    let pending = fixed.historyPrefix + first + memory;
+    // Each main role's time away, which the world's memory lacks: it belongs to that role alone.
+    const roles = (materials.role_memories || [])
+        .map(item => '<role_memory name="' + item.name + '">\n' + item.memory + '\n</role_memory>').join('\n');
+    const roleMemory = roles ? '\n' + fixed.roleMemoryNote + '\n' + roles : '';
+    let pending = fixed.historyPrefix + first + memory + roleMemory;
     for (const round of materials.recent_rounds) {
         message('model', pending + '\n' + wrapInput(round.user_input));
         message('user', fixed.filler);

@@ -135,18 +135,22 @@ class ArchiveRepository(Repository):
                                 end_round_id=record.episode_end_round_id,
                                 created_by_round_id=record.id, summary=summary, title=title))
 
-    def _add_role_episodes(self, episode: Episode, episodes: dict[str, tuple[str, str]]) -> None:
-        for role, (title, summary) in episodes.items():
-            self.add(RoleEpisode(chat_id=episode.chat_id, episode_id=episode.id, role=role, title=title,
-                                 summary=summary))
+    def _add_role_episodes(self, episode: Episode, episodes: dict[str, tuple[str, str]],
+                           offscreen: dict[str, tuple[str, str]]) -> None:
+        for kind, by_role in (("own", episodes), ("offscreen", offscreen)):
+            for role, (title, summary) in by_role.items():
+                self.add(RoleEpisode(chat_id=episode.chat_id, episode_id=episode.id, role=role, kind=kind,
+                                     title=title, summary=summary))
 
-    def save_role_episodes(self, round_id: str, episodes: dict[str, tuple[str, str]]) -> None:
-        """Each role's own episode over the episode this round created, as (title, summary); completes the round."""
+    def save_role_episodes(self, round_id: str, episodes: dict[str, tuple[str, str]],
+                           offscreen: dict[str, tuple[str, str]] | None = None) -> None:
+        """Each role's own and off-screen episodes over the episode this round created, as (title, summary);
+        completes the round."""
         record = self._at_step(round_id, "role_episode")
         episode = self.episode_for_round(record.chat_id, round_id)
         if episode is None:
             raise ConflictError("Round has no episode for its roles")
-        self._add_role_episodes(episode, episodes)
+        self._add_role_episodes(episode, episodes, offscreen or {})
         self._drop_parts(round_id)
         self._advance(record, "complete")
 
@@ -160,10 +164,12 @@ class ArchiveRepository(Repository):
         episode = self.episode_for_round(record.chat_id, round_id)
         archived = None
         if episode is not None:
-            roles = self.session.scalars(select(RoleEpisode).where(RoleEpisode.episode_id == episode.id))
-            archived = ArchivedEpisode(start_round_id=episode.start_round_id, end_round_id=episode.end_round_id,
-                                       title=episode.title, summary=episode.summary,
-                                       role_episodes={row.role: (row.title, row.summary) for row in roles})
+            roles = list(self.session.scalars(select(RoleEpisode).where(RoleEpisode.episode_id == episode.id)))
+            archived = ArchivedEpisode(
+                start_round_id=episode.start_round_id, end_round_id=episode.end_round_id,
+                title=episode.title, summary=episode.summary,
+                role_episodes={row.role: (row.title, row.summary) for row in roles if row.kind == "own"},
+                offscreen_episodes={row.role: (row.title, row.summary) for row in roles if row.kind == "offscreen"})
         return ArchivedResults(state=deepcopy(state.content), summary=record.summary, episode=archived,
                                actions={action.role: action.summary for action in actions})
 
@@ -199,7 +205,7 @@ class ArchiveRepository(Repository):
             record.episode_start_round_id = results.episode.start_round_id
             record.episode_end_round_id = results.episode.end_round_id
             episode = self._add_episode(record, results.episode.title, results.episode.summary)
-            self._add_role_episodes(episode, results.episode.role_episodes)
+            self._add_role_episodes(episode, results.episode.role_episodes, results.episode.offscreen_episodes)
         self._advance(record, "complete")
 
     def save_error(self, round_id: str, expected_step: str, error: str) -> None:

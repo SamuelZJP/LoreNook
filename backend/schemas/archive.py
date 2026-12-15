@@ -35,6 +35,8 @@ class ArchivedEpisode(Contract):
     summary: str
     # Each role's own episode over the same range, as (title, summary), for a role absent somewhere in it.
     role_episodes: dict[str, tuple[str, str]] = Field(default_factory=dict)
+    # Off-screen episodes, the same way: only the time away, for writing.
+    offscreen_episodes: dict[str, tuple[str, str]] = Field(default_factory=dict)
 
 
 class ArchivedResults(Contract):

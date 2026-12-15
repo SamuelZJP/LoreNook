@@ -14,6 +14,8 @@ const recent = ref(props.chat.recent_rounds)
 const minSummaries = ref(props.chat.min_summaries)
 watch(() => props.chat.recent_rounds, (v) => (recent.value = v))
 watch(() => props.chat.min_summaries, (v) => (minSummaries.value = v))
+const rawActions = ref(props.chat.raw_action_limit)
+watch(() => props.chat.raw_action_limit, (v) => (rawActions.value = v))
 
 const valid = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0
 function setRecent(delay = 600) {
@@ -21,6 +23,9 @@ function setRecent(delay = 600) {
 }
 function setMin(delay = 600) {
   if (valid(minSummaries.value)) tracker.schedule('min_summaries', () => patch({ min_summaries: minSummaries.value }), delay)
+}
+function setRawActions(delay = 600) {
+  if (valid(rawActions.value)) tracker.schedule('raw_action_limit', () => patch({ raw_action_limit: rawActions.value }), delay)
 }
 </script>
 
@@ -38,6 +43,10 @@ function setMin(delay = 600) {
       <div class="field">
         <label>至少保留的摘要</label>
         <input v-model.number="minSummaries" class="input" type="number" min="0" step="1" :aria-invalid="!valid(minSummaries)" @input="setMin()" @blur="setMin(0)" />
+      </div>
+      <div class="field">
+        <div class="row tip-row"><label>场外行动原文上限</label><InfoTip>主要角色在一段情节里既出场过、又缺席不超过这么多回合时，写作直接读它这几回合的场外行动；超过时另写一段场外情节。</InfoTip></div>
+        <input v-model.number="rawActions" class="input" type="number" min="0" step="1" :aria-invalid="!valid(rawActions)" @input="setRawActions()" @blur="setRawActions(0)" />
       </div>
     </div>
   </div>

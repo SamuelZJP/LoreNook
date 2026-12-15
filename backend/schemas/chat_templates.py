@@ -14,6 +14,7 @@ class ChatTemplateSettings(Contract):
     model_bindings: dict[ModelPurpose, str] = Field(default_factory=dict)
     recent_rounds: NonnegativeInt = 5
     min_summaries: NonnegativeInt = 6
+    raw_action_limit: NonnegativeInt = 2
     # One entry per optional feature, written and read only by that feature's new-chat section.
     features: dict[str, dict[str, JsonValue]] = Field(default_factory=dict)
 

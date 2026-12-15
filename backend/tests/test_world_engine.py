@@ -10,7 +10,8 @@ from sqlalchemy import select
 
 from backend.llm.client import ModelClient
 from backend.modules.episode_summary.prompts import render_role_prompt, render_role_system
-from backend.modules.memory.role import RoleSources, absent_roles, render_role, role_items
+from backend.modules.memory.role import RoleSources, absent_roles, away_items, render_role, role_items
+from backend.modules.memory.service import MemoryService
 from backend.modules.memory.sources import MemorySources
 from backend.modules.world.apply import apply_role
 from backend.modules.world.contract import directive, moved_on, pending, with_roles
@@ -18,7 +19,7 @@ from backend.modules.world.plan import plan_role
 from backend.modules.world.scope import role_scope, roles_scope, within, world_scope
 from backend.repository.archive import ArchiveRepository
 from backend.repository.models import (
-    Character, ChatModelBinding, Definition, ModelConfig, RoleAction, RoleEpisode, Round, StateSnapshot, User,
+    Character, Chat, ChatModelBinding, Definition, ModelConfig, RoleAction, RoleEpisode, Round, StateSnapshot, User,
 )
 from backend.repository.queries import Repository
 from backend.schemas.archive import ArchiveConfirm
@@ -150,6 +151,23 @@ def test_role_memory_before_role_episodes_falls_back_to_units():
     text = memory_text(world, RoleSources(name="甲", actions=actions(4, 6), episodes={}))
     # Episode 2 has no role episode: round 3 as summary, round 4 as action. Round 5 has no action: left out.
     assert text == "情节一\n摘要3\n行动4\n行动6"
+
+
+def test_writing_gets_each_role_time_away_only():
+    world = sources([True, True, True, False, False, True])
+
+    def away(own):
+        return render_role(away_items(LAYOUT, world, own), world, "我")
+
+    own = {2: world.episodes[2].model_copy(update={"summary": "甲的情节二"})}
+    offscreen = {2: world.episodes[2].model_copy(update={"summary": "甲的场外二"})}
+    # Present throughout and present rounds: nothing. Present and absent: its off-screen episode, else its actions.
+    assert away(RoleSources(name="甲", actions=actions(4, 5), episodes=own, offscreen=offscreen)) == "甲的场外二\n行动5"
+    assert away(RoleSources(name="甲", actions=actions(4, 5), episodes=own)) == "行动4\n行动5"
+    world = sources([False, False, True, True, True, True])
+    own = {1: world.episodes[1].model_copy(update={"summary": "甲的情节一"})}
+    # Absent throughout: its own episode, which is all time away.
+    assert away(RoleSources(name="甲", actions=actions(1, 2), episodes=own)) == "甲的情节一"
 
 
 def test_role_episode_prompt_tags_each_unit_and_judges_from_the_role():
@@ -377,14 +395,15 @@ def test_failed_role_is_retried_alone(database, world_chat):
     assert len(prompts["world"]) == 1 and len(prompts["甲"]) == 1 and len(prompts["乙"]) == 2
 
 
-def history(database, chat_id, count, date="2026-10-19"):
-    """`count` archived rounds: 甲 present, 乙 absent with an action each."""
+def history(database, chat_id, count, date="2026-10-19", jia_absent=()):
+    """`count` archived rounds: 甲 present except in `jia_absent`, 乙 absent; each absent role with an action."""
     with database.transaction() as session:
         repo = ArchiveRepository(session)
         for number in range(1, count + 1):
             record = repo.create_round(chat_id, f"输入{number}", f"<content>第{number}轮正文</content>")
-            repo.save_state(record.id, state(f"08:0{number}", date, present={"甲": True, "乙": False}, 甲={}, 乙={}),
-                            actions={"乙": f"乙第{number}轮的事"})
+            jia = number not in jia_absent
+            repo.save_state(record.id, state(f"08:0{number}", date, present={"甲": jia, "乙": False}, 甲={}, 乙={}),
+                            actions={"乙": f"乙第{number}轮的事"} | ({} if jia else {"甲": f"甲第{number}轮的事"}))
             repo.save_summary(record.id, f"摘要{number}")
             repo.save_decision(record.id)
         return record.id
@@ -420,6 +439,36 @@ def test_episode_gives_each_role_absent_from_it_its_own(database, world_chat):
         assert [(item["kind"], item.get("round_no")) for item in own["items"]] == [("action", n) for n in range(1, 7)]
         assert (await client.get(f"/api/chats/{chat_id}/memory?role=丙")).status_code == 404
     run_api(database, scenario)
+
+
+@pytest.mark.parametrize("limit", [2, 3])
+def test_off_screen_episode_past_the_raw_action_limit(database, world_chat, limit):
+    chat_id, _ = world_chat
+    with database.transaction() as session:
+        chat = Repository(session).get(Chat, chat_id)
+        chat.recent_rounds, chat.min_summaries, chat.raw_action_limit = 0, 0, limit
+    previous = history(database, chat_id, 5, jia_absent=(2, 3, 4))
+    prompts = {}
+    progress = confirm(database, chat_id, engine_handler(prompts, new_day=True), previous)
+    assert progress.round.archive_step == "complete"
+    offscreen = [prompt for prompt in prompts["role_episode"] if "<scene>" not in prompt and "甲" in prompt]
+    with database.read() as session:
+        rows = sorted((row.role, row.kind, row.summary) for row in session.query(RoleEpisode))
+        roles = MemoryService(Repository(session)).materials(chat_id).role_memories
+    if limit == 3:
+        # Three actions are within the limit: no off-screen episode, writing reads them as they are.
+        assert offscreen == [] and [row[:2] for row in rows] == [("乙", "own"), ("甲", "own")]
+        assert roles[0].name == "甲" and roles[0].memory == "甲第2轮的事\n甲第3轮的事\n甲第4轮的事"
+        return
+    # Only 甲's actions, dated by their spans; 乙, absent throughout, needs none.
+    assert offscreen == ["<memories>\n" + "\n".join(f"<action>\n甲第{n}轮的事\n</action>" for n in (2, 3, 4))
+                         + "\n</memories>\n\n<instruction>\n把 <memories> 写成甲的一个事件的记忆，并为它起标题。\n</instruction>"]
+    assert [row[:2] for row in rows] == [("乙", "own"), ("甲", "offscreen"), ("甲", "own")]
+    assert rows[1][2] == "2026-10-19\n乙独自过了几天。"
+    # Writing: 甲's off-screen episode; 乙's own episode, then its action in round 6. 甲 is present in round 6.
+    assert [role.name for role in roles] == ["甲", "乙"]
+    assert roles[0].memory == "2026-10-19\n【乙的日子】\n乙独自过了几天。"
+    assert roles[1].memory.startswith("2026-10-19\n【乙的日子】\n乙独自过了几天。\n") and "在家写作业" in roles[1].memory
 
 
 def test_card_without_roles_saves_after_the_main_timeline(database, chat):

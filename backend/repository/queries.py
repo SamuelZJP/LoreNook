@@ -165,11 +165,11 @@ class Repository:
         return dict(self.session.execute(select(RoleAction.round_id, RoleAction.summary).where(
             RoleAction.chat_id == chat_id, RoleAction.role == role)).all())
 
-    def role_episodes(self, chat_id: str, role: str) -> dict[str, tuple[str, str]]:
-        """A role's own episodes as (title, summary), by the world episode's ID."""
+    def role_episodes(self, chat_id: str, role: str, kind: str = "own") -> dict[str, tuple[str, str]]:
+        """A role's episodes of one kind as (title, summary), by the world episode's ID."""
         return {episode_id: (title, summary) for episode_id, title, summary in self.session.execute(select(
             RoleEpisode.episode_id, RoleEpisode.title, RoleEpisode.summary,
-        ).where(RoleEpisode.chat_id == chat_id, RoleEpisode.role == role))}
+        ).where(RoleEpisode.chat_id == chat_id, RoleEpisode.role == role, RoleEpisode.kind == kind))}
 
     def archive_parts(self, round_id: str) -> dict[str, object]:
         return {part.part: part.content for part in self.session.scalars(

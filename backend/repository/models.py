@@ -90,8 +90,12 @@ class Chat(Owned, Identified, Timestamped, Base):
     writing_preset_id: Mapped[str | None] = mapped_column(String(36))
     recent_rounds: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
     min_summaries: Mapped[int] = mapped_column(Integer, default=6, server_default="6")
+    # A role absent from at most this many rounds of an episode it was also present in gets no off-screen episode:
+    # writing reads those actions as they are.
+    raw_action_limit: Mapped[int] = mapped_column(Integer, default=2, server_default="2")
     __table_args__ = (
         CheckConstraint("recent_rounds >= 0 AND min_summaries >= 0", name="memory_counts"),
+        CheckConstraint("raw_action_limit >= 0", name="raw_action_limit"),
         ForeignKeyConstraint(
             ["writing_preset_id", "id"], ["writing_presets.id", "writing_presets.chat_id"],
             name="fk_chats_selected_preset", deferrable=True, initially="DEFERRED", use_alter=True,
@@ -334,15 +338,18 @@ class RoleAction(Identified, Base):
 
 
 class RoleEpisode(Identified, Base):
-    """A role's own episode over a world episode's range, for a role absent in some round of it."""
+    """A role's episode over a world episode's range, for a role absent in some round of it. `own`: its whole
+    time there, for its model. `offscreen`: only its time away, for writing, where it was also present."""
     __tablename__ = "role_episodes"
     chat_id: Mapped[str] = mapped_column(ForeignKey("chats.id", ondelete="CASCADE"), index=True)
     episode_id: Mapped[str] = mapped_column(ForeignKey("episodes.id", ondelete="CASCADE"))
     role: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(16), default="own", server_default="own")
     title: Mapped[str] = mapped_column(Text, default="", server_default="")
     summary: Mapped[str] = mapped_column(Text)
     __table_args__ = (
-        UniqueConstraint("episode_id", "role"),
+        UniqueConstraint("episode_id", "role", "kind"),
+        CheckConstraint("kind IN ('own', 'offscreen')", name="valid_kind"),
         CheckConstraint("length(trim(summary)) > 0", name="nonempty_summary"),
     )
 

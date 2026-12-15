@@ -77,10 +77,18 @@ class MemoryLayout(Contract):
     recent_rounds: list[PositiveInt]
 
 
+class RoleMemory(Contract):
+    """A main role's time away from the world's memory, as text without tags."""
+    name: str
+    memory: str
+
+
 class MemoryMaterials(Contract):
-    """What a writing preset receives. `memory` has no tags; the preset defines its own."""
+    """What a writing preset receives. `memory` has no tags; the preset defines its own. `role_memories` lists
+    every main role with a time away in the layout, in roster order."""
     memory: str
     recent_rounds: list[RecentRound]
+    role_memories: list[RoleMemory] = Field(default_factory=list)
 
 
 class MemoryTimeline(MemorySettings):

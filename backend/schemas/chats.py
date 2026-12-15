@@ -23,6 +23,7 @@ class ChatCreate(Contract):
     model_bindings: dict[ModelPurpose, str] = Field(default_factory=dict)
     recent_rounds: NonnegativeInt = 5
     min_summaries: NonnegativeInt = 6
+    raw_action_limit: NonnegativeInt = 2
 
 
 class ChatPatch(PatchContract):
@@ -30,6 +31,7 @@ class ChatPatch(PatchContract):
     title: Name | None = None
     recent_rounds: NonnegativeInt | None = None
     min_summaries: NonnegativeInt | None = None
+    raw_action_limit: NonnegativeInt | None = None
     writing_preset_id: str | None = None
     model_bindings: dict[ModelPurpose, str] | None = None
 
@@ -40,6 +42,7 @@ class ChatRead(Contract):
     writing_preset_id: str | None
     recent_rounds: int
     min_summaries: int
+    raw_action_limit: int
     created_at: datetime
 
 

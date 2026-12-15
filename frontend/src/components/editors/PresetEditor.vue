@@ -110,6 +110,7 @@ const sampleMaterials = {
   variable_definitions: [],
   memory: '',
   recent_rounds: [{ id: 'round-1', round_no: 1, user_input: '你好', ai_output: '<content>你好呀。</content>' }],
+  role_memories: [],
   user_input: '今天做什么？',
   state: { 世界: { 日期: '2026-10-19', 星期: '星期一', 时间: '08:00', 地点: '家' } },
 }

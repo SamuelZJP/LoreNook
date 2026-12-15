@@ -4,12 +4,12 @@ from dataclasses import dataclass
 
 from backend.modules.memory.layout import plan_layout, validate_layout
 from backend.modules.memory.render import render_materials, render_timeline
-from backend.modules.memory.role import RoleSources, render_role, role_items
+from backend.modules.memory.role import RoleSources, away_items, render_role, role_items
 from backend.modules.memory.sources import MemorySources
-from backend.repository.models import Chat, UserIdentity
+from backend.repository.models import Character, Chat, UserIdentity
 from backend.repository.queries import Repository
 from backend.schemas.memory import (
-    ActionMemory, ArchivedRound, ChatMemory, EpisodeMemory, MemoryLayout, MemoryMaterials, MemorySettings,
+    ActionMemory, ArchivedRound, ChatMemory, EpisodeMemory, MemoryLayout, MemoryMaterials, MemorySettings, RoleMemory,
 )
 from backend.shared.errors import ConflictError
 
@@ -53,8 +53,16 @@ class MemoryService:
         snapshot = self.snapshot(chat_id)
         if layout is not None:
             validate_layout(layout, snapshot.layout, snapshot.sources)
+        layout = layout or snapshot.layout
         identity = self.repository.get(UserIdentity, self.repository.owner_id(chat_id, UserIdentity))
-        return render_materials(layout or snapshot.layout, snapshot.sources, identity.name)
+        character = self.repository.get(Character, self.repository.owner_id(chat_id, Character))
+        roles = []
+        for name in character.roles:
+            items = away_items(layout, snapshot.sources, self._role_sources(chat_id, name, snapshot.sources))
+            if items:
+                roles.append(RoleMemory(name=name, memory=render_role(items, snapshot.sources, identity.name)))
+        materials = render_materials(layout, snapshot.sources, identity.name)
+        return materials.model_copy(update={"role_memories": roles})
 
     def role(self, chat_id: str, name: str) -> str:
         """One role's memory for its model: the assembled layout, each item as this role has it."""
@@ -74,10 +82,12 @@ class MemoryService:
         numbers = {record.id: number for number, record in sources.rounds.items()}
         actions = {numbers[round_id]: ActionMemory(id=round_id, round_no=numbers[round_id], summary=text)
                    for round_id, text in self.repository.role_actions(chat_id, name).items() if round_id in numbers}
-        own = self.repository.role_episodes(chat_id, name)
-        episodes = {number: episode.model_copy(update={"title": own[episode.id][0], "summary": own[episode.id][1]})
-                    for number, episode in sources.episodes.items() if episode.id in own}
-        return RoleSources(name=name, actions=actions, episodes=episodes)
+        def episodes(kind: str) -> dict[int, EpisodeMemory]:
+            stored = self.repository.role_episodes(chat_id, name, kind)
+            return {number: episode.model_copy(update={"title": stored[episode.id][0], "summary": stored[episode.id][1]})
+                    for number, episode in sources.episodes.items() if episode.id in stored}
+
+        return RoleSources(name=name, actions=actions, episodes=episodes("own"), offscreen=episodes("offscreen"))
 
     def timeline(self, chat_id: str) -> ChatMemory:
         snapshot = self.snapshot(chat_id)

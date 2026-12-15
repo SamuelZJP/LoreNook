@@ -84,7 +84,8 @@ def check_consistency(tables: dict[str, list[dict]]) -> None:
 
 def _check_role_memory(tables: dict[str, list[dict]], chat_id: str, rounds: dict, states: dict, episodes: list[dict]):
     """A role's action belongs to a saved round it was absent from; its episode to an episode of this chat it
-    was absent somewhere in, saved only once the episode's own step is done."""
+    was absent somewhere in, saved only once the episode's own step is done; an off-screen one only where it was
+    also present."""
     def absent(round_id: str, role: str) -> bool:
         return round_id in states and not is_present(states[round_id]["content"].get("世界"), role)
 
@@ -102,3 +103,5 @@ def _check_role_memory(tables: dict[str, list[dict]], chat_id: str, rounds: dict
             start, end = rounds[episode["start_round_id"]]["round_no"], rounds[episode["end_round_id"]]["round_no"]
             covered = [record["id"] for record in rounds.values() if start <= record["round_no"] <= end]
             _require(any(absent(round_id, row["role"]) for round_id in covered), "角色情节只属于该角色未全程在场的情节")
+            _require(row.get("kind", "own") == "own" or not all(absent(round_id, row["role"]) for round_id in covered),
+                     "场外情节只属于该角色既在场又缺席过的情节")

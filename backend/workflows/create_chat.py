@@ -22,7 +22,7 @@ def create_chat(
     with database.transaction() as session:
         repository = Repository(session)
         chat = repository.add(Chat(title=payload.title, recent_rounds=payload.recent_rounds,
-                                   min_summaries=payload.min_summaries))
+                                   min_summaries=payload.min_summaries, raw_action_limit=payload.raw_action_limit))
         character = CharacterService(repository, initial_state_factory).copy_to_chat(
             payload.character_id, chat.id, payload.scene_id)
         IdentityService(repository).copy_to_chat(payload.user_identity_id, chat.id)

@@ -5,9 +5,12 @@ absent. Its episodes share the world's ranges, so its layout is the world layout
 
     full round / summary n   present: the world's        absent: its action n
     episode e                present throughout: the world's      otherwise: its own episode e
+
+Writing gets only what a role has beyond the world's memory, its time away, on the same layout: its actions;
+for an episode, its own where absent throughout, its off-screen one where also present, or else its actions.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import groupby
 
 from backend.modules.memory.render import render_episode, render_round
@@ -24,6 +27,7 @@ class RoleSources:
     name: str
     actions: dict[int, ActionMemory]
     episodes: dict[int, EpisodeMemory]
+    offscreen: dict[int, EpisodeMemory] = field(default_factory=dict)
 
 
 def absent_roles(roles: list[str], worlds: list[object]) -> list[str]:
@@ -62,6 +66,33 @@ def role_items(layout: MemoryLayout, sources: MemorySources, role: RoleSources) 
     for number in layout.recent_rounds:
         items += _round(number, True, sources, role)
     return items
+
+
+def _away(numbers: range | list[int], sources: MemorySources, role: RoleSources) -> list:
+    return [role.actions[n] for n in numbers if not is_present(sources.rounds[n].world, role.name) and n in role.actions]
+
+
+def _away_episode(number: int, sources: MemorySources, role: RoleSources) -> list:
+    episode = sources.episodes[number]
+    rounds = range(episode.start_round_no, episode.end_round_no + 1)
+    present = [is_present(sources.rounds[n].world, role.name) for n in rounds]
+    if all(present):
+        return []
+    if not any(present) and number in role.episodes:
+        return [role.episodes[number]]
+    if any(present) and number in role.offscreen:
+        return [role.offscreen[number]]
+    return _away(rounds, sources, role)
+
+
+def away_items(layout: MemoryLayout, sources: MemorySources, role: RoleSources) -> list:
+    """What the role has beyond the world's memory, oldest first: its time away, for writing."""
+    items = []
+    for segment in layout.memory:
+        for number in segment.numbers:
+            items += (_away_episode(number, sources, role) if segment.kind == "episode"
+                      else _away([number], sources, role))
+    return items + _away(layout.recent_rounds, sources, role)
 
 
 def render_role(items: list, sources: MemorySources, user_name: str) -> str:

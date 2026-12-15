@@ -2091,6 +2091,11 @@ export interface components {
              * @default 6
              */
             min_summaries: number;
+            /**
+             * Raw Action Limit
+             * @default 2
+             */
+            raw_action_limit: number;
         };
         /** ChatDetail */
         ChatDetail: {
@@ -2104,6 +2109,8 @@ export interface components {
             recent_rounds: number;
             /** Min Summaries */
             min_summaries: number;
+            /** Raw Action Limit */
+            raw_action_limit: number;
             /**
              * Created At
              * Format: date-time
@@ -2133,6 +2140,8 @@ export interface components {
             recent_rounds: number;
             /** Min Summaries */
             min_summaries: number;
+            /** Raw Action Limit */
+            raw_action_limit: number;
             /**
              * Created At
              * Format: date-time
@@ -2169,6 +2178,8 @@ export interface components {
             recent_rounds?: number | null;
             /** Min Summaries */
             min_summaries?: number | null;
+            /** Raw Action Limit */
+            raw_action_limit?: number | null;
             /** Writing Preset Id */
             writing_preset_id?: string | null;
             /** Model Bindings */
@@ -2268,6 +2279,11 @@ export interface components {
              * @default 6
              */
             min_summaries: number;
+            /**
+             * Raw Action Limit
+             * @default 2
+             */
+            raw_action_limit: number;
             /** Features */
             features?: {
                 [key: string]: {
@@ -2753,13 +2769,16 @@ export interface components {
         };
         /**
          * MemoryMaterials
-         * @description What a writing preset receives. `memory` has no tags; the preset defines its own.
+         * @description What a writing preset receives. `memory` has no tags; the preset defines its own. `role_memories` lists
+         *     every main role with a time away in the layout, in roster order.
          */
         MemoryMaterials: {
             /** Memory */
             memory: string;
             /** Recent Rounds */
             recent_rounds: components["schemas"]["RecentRound"][];
+            /** Role Memories */
+            role_memories?: components["schemas"]["RoleMemory"][];
         };
         /**
          * MemorySegment
@@ -2973,6 +2992,16 @@ export interface components {
             content: string;
             /** Role */
             role?: string | null;
+        };
+        /**
+         * RoleMemory
+         * @description A main role's time away from the world's memory, as text without tags.
+         */
+        RoleMemory: {
+            /** Name */
+            name: string;
+            /** Memory */
+            memory: string;
         };
         /**
          * RoleRules
@@ -3222,6 +3251,8 @@ export interface components {
             memory: string;
             /** Recent Rounds */
             recent_rounds: components["schemas"]["RecentRound"][];
+            /** Role Memories */
+            role_memories?: components["schemas"]["RoleMemory"][];
             /** First Message */
             first_message: string;
             /** Character Name */

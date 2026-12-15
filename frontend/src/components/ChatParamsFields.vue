@@ -21,6 +21,7 @@ const form = reactive({
   model_config_ids: [] as string[],
   recent_rounds: 5,
   min_summaries: 6,
+  raw_action_limit: 2,
 })
 /** How many library references in `initial` no longer exist and were dropped. */
 const dropped = ref(0)
@@ -51,6 +52,7 @@ onMounted(() => {
   form.model_config_ids = (initial.model_config_ids ?? []).map((id) => keep(id, modelIds)).filter(Boolean)
   form.recent_rounds = initial.recent_rounds ?? 5
   form.min_summaries = initial.min_summaries ?? 6
+  form.raw_action_limit = initial.raw_action_limit ?? 2
   dropped.value = missing
   recallSection.value?.restore(initial.features?.recall)
   illustrationSection.value?.restore(initial.features?.illustrations)
@@ -66,6 +68,7 @@ function snapshot(): ChatTemplateSettings {
     model_bindings,
     recent_rounds: form.recent_rounds,
     min_summaries: form.min_summaries,
+    raw_action_limit: form.raw_action_limit,
     features: {
       recall: recallSection.value?.snapshot() ?? {},
       illustrations: illustrationSection.value?.snapshot() ?? {},
@@ -152,12 +155,17 @@ defineExpose({ snapshot, applyFeatures })
         <label>至少保留的摘要</label>
         <input v-model.number="form.min_summaries" class="input" type="number" min="0" />
       </div>
+      <div class="field">
+        <div class="row tip-row"><label>场外行动原文上限</label><InfoTip>主要角色在一段情节里既出场过、又缺席不超过这么多回合时，写作直接读它这几回合的场外行动；超过时另写一段场外情节。</InfoTip></div>
+        <input v-model.number="form.raw_action_limit" class="input" type="number" min="0" />
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
 h3 { margin-top: var(--space-1); }
+.tip-row { gap: var(--space-1); }
 .checks { padding: var(--space-2) 0; gap: var(--space-4); }
 summary { cursor: pointer; }
 .warn { color: var(--warn); }

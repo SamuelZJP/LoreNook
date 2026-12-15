@@ -205,7 +205,7 @@ export function rowTitle(table: string, row: Row, lookup: Lookup): string {
     }
     case 'episodes': return String(row.title || '未命名情节')
     case 'role_actions': return `${row.role} · 第 ${roundNo(lookup, row.round_id) ?? '?'} 回合`
-    case 'role_episodes': return `${row.role} · ${row.title || '未命名情节'}`
+    case 'role_episodes': return `${row.role}${row.kind === 'offscreen' ? '（场外）' : ''} · ${row.title || '未命名情节'}`
     case 'illustrations': return `第 ${roundNo(lookup, row.round_id) ?? '?'} 回合插图`
     case 'chat_illustration_settings': return '插图设置'
     case 'chat_recall_settings': return '记忆召回设置'
@@ -226,7 +226,7 @@ function worldLine(content: unknown): string {
 export function rowDetails(table: string, row: Row, lookup: Lookup): Detail[] {
   const d = (label: string, value: unknown): Detail => ({ label, value: preview(value) })
   switch (table) {
-    case 'chats': return [d('近期回合', row.recent_rounds), d('最少摘要', row.min_summaries), d('写作预设', nameOf(lookupRow(lookup, 'writing_presets', row.writing_preset_id)) || null)]
+    case 'chats': return [d('近期回合', row.recent_rounds), d('最少摘要', row.min_summaries), d('场外原文上限', row.raw_action_limit), d('写作预设', nameOf(lookupRow(lookup, 'writing_presets', row.writing_preset_id)) || null)]
     case 'characters':
     case 'user_identities': return [d('描述', firstLine(row.description) || null)]
     case 'definitions': return [d('状态', [row.enabled ? '启用' : '停用', row.has_template ? '模板' : '', row.is_variable ? '变量' : ''].filter(Boolean).join(' · ')), d('内容', firstLine(row.content) || null)]

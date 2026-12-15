@@ -46,6 +46,7 @@ class ChatRow(OwnedRow, TimestampedRow):
     writing_preset_id: RecordId | None = None
     recent_rounds: NonnegativeInt = 5
     min_summaries: NonnegativeInt = 6
+    raw_action_limit: NonnegativeInt = 2
 
 
 class IdentityRow(OwnedRow, TimestampedRow):
@@ -152,6 +153,7 @@ class RoleEpisodeRow(IdentifiedRow):
     chat_id: RecordId
     episode_id: RecordId
     role: Name
+    kind: Literal["own", "offscreen"] = "own"
     title: str = ""
     summary: Name
 

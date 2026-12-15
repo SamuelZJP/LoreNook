@@ -9,7 +9,7 @@ The concepts, rules and reasons behind the code. For *how* something is implemen
 | Chat | One conversation between a user identity and a character. Owns its rounds, state and memory. |
 | World card (Character) / User identity | The world being played (stored as a character; a classic character card is a world card with one main role) and the user's persona. Each has a name, avatar, an optional 3:4 portrait (the cover on cards and pages), description and definitions. |
 | Main role | A person on a world card simulated by its own isolated model. Its name is a top-level state key. |
-| Role memory | A main role's own memory, on the world memory's track: the world's round where it was present, its own action where it was absent. |
+| Role memory | A main role's own memory, on the world memory's track: the world's round where it was present, its own action where it was absent. Writing gets its time away. |
 | Definition | A setting entry (incl. worldbook-style lore) owned by a world card or identity. On a world card it belongs to one main role or to the whole world. Optionally a Jinja2 template. |
 | Scene | One of a character's openings: a First Message plus initial-state overrides. A chat is created from exactly one scene. |
 | First Message | The selected scene's opening text, shown as entry 0 and always passed to the preset. |
@@ -29,7 +29,7 @@ The concepts, rules and reasons behind the code. For *how* something is implemen
 | Character card file | A character exported as one `.lorenook` file, importable as a new library character. |
 | User | A built-in account (administrator or user). There is no sign-up; users are created on the command line. |
 | Demo link | A one-time link that gives a visitor a temporary copy of a template account for a limited time. |
-| Chat template (聊天配置) | Named starting values for a new chat's parameters: presets, model bindings, memory X/Y and each feature's settings. One may be the default. |
+| Chat template (聊天配置) | Named starting values for a new chat's parameters: presets, model bindings, memory settings and each feature's settings. One may be the default. |
 
 **Chats are fully independent.** Creating a chat copies the selected character (with only the selected scene), identity, definitions, presets and model configs into chat-owned records with new IDs. Editing a library resource never changes an existing chat. Library records have `chat_id = NULL`.
 
@@ -100,7 +100,9 @@ Input: the range's round summaries, inputs and AI bodies, the last round's state
 
 ### Role episodes
 
-A role present in every round of the new episode shares it. Each role absent in at least one gets its own episode over the same range (`role_episode`, all at once, with the `episode_summary` model), written from its units there, in order: round summaries where it was present (`<scene>`), its actions where it was absent (`<action>`). It keeps the episode summary's principles, judged by what the role would later get wrong rather than the story, and names the role like everyone else. The code puts the first and last dates above it, no places, since those are the main timeline's. Results are kept one by one until all are saved, so a retry asks only the roles that failed.
+A role present in every round of the new episode shares it. Each role absent in at least one gets its own episode over the same range (`role_episode`, all at once, with the `episode_summary` model), written from its units there, in order: round summaries where it was present (`<scene>`), its actions where it was absent (`<action>`). It keeps the episode summary's principles, judged by what the role would later get wrong rather than the story, and names the role like everyone else. The code puts the first and last dates above it, no places, since those are the main timeline's. Results are kept one by one until all are saved, so a retry asks only the ones that failed.
+
+A role also present in the episode and absent from more of its rounds than the chat's raw action limit (`raw_action_limit`, default 2) gets an **off-screen episode** in the same step, for writing: the same prompt given only its actions, dated by their time spans. A role absent throughout needs none, since its own episode is exactly that. The limit only decides what archiving writes; it is never applied to past episodes.
 
 ### Summary rules (both)
 
@@ -183,7 +185,18 @@ Every round, each main role has exactly one unit: the world's round where it was
 | full round / summary n | the world's | its action n |
 | episode e | the world's, if present throughout | otherwise its own episode e |
 
-An action has a header with the role's time span and no place. Rounds archived before role memory existed may have no action; they are left out, and an episode without a role episode shows the role's units one by one. Role memory goes to that role's model only, never to writing. The memory panel can show each role's.
+An action has a header with the role's time span and no place. Rounds archived before role memory existed may have no action; they are left out, and an episode without a role episode shows the role's units one by one. The memory panel can show each role's.
+
+**Writing gets each role's time away**, the part of its memory the world's lacks, so a role coming back has lived what it did and its plans can reach the main timeline. Full role memory would repeat the world's: a role absent from one round of an episode would bring a near copy of it. So writing gets, on the same layout (recall included), only:
+
+| Layout item | Role's item for writing |
+| --- | --- |
+| full round / summary n | its action n, where absent |
+| episode e, present throughout | nothing |
+| episode e, absent throughout | its own episode e |
+| episode e, both | its off-screen episode e, or else its actions there |
+
+Each role's text goes to the preset under its name, tagged by the preset as that role's alone. The role models stay isolated: they never see the world's rounds they were absent from.
 
 ## Memory recall
 
@@ -222,10 +235,11 @@ function build(materials) { return {api_type: 'google_generate_content', body: {
 function parse(response)  { return 'full AI output text'; }  // throw Error to fail
 ```
 
-`materials`: `character_name`, `user_identity_name`, `character_definitions`, `user_definitions`, `variable_definitions`, `first_message`, `memory`, `recent_rounds`, `user_input`, `state`, `state_yaml`.
+`materials`: `character_name`, `user_identity_name`, `character_definitions`, `user_definitions`, `variable_definitions`, `first_message`, `memory`, `recent_rounds`, `role_memories`, `user_input`, `state`, `state_yaml`.
 
 - `memory` is finished text with no tags, empty when there is nothing older than the recent rounds. An episode with a title shows `【标题】` on the line after its date and location. It may contain expanded rounds. The preset defines the `<memory>` tags and placement; it never assembles memory itself.
 - `recent_rounds` is a list of `{id, round_no, user_input, ai_output}`, so the preset can build whatever structure it wants from them.
+- `role_memories` is a list of `{name, memory}`: each main role's time away (see Role memory), in roster order, finished text with no tags; a role without one is left out.
 
 - `user_input` ends with a `<instruction>` block when the user adds a temporary instruction with writing in its scope. It is plot guidance for that one request: absent from history and summaries; main roles in its scope get it at archiving (see World engine). The composer clears it and its scope after each confirmed round unless the user turns on keep, which holds both as they were at confirmation for later rounds in the same chat.
 - The preset decides roles, message layout, whether to send First Message, and which stored tags to resend. The stored AI output keeps all its tags.
@@ -334,7 +348,7 @@ A `.lorenook` file is a zip holding `card.json` and the images it refers to unde
 
 ## Data management
 
-`/api/admin/data` (administrators only) reads and batch-edits every business table of every user, including history. A batch commits or rolls back as a whole, guarded by a read revision against stale writes. Final consistency is checked (references, continuous round numbers, complete archive results, gap-free non-overlapping episode coverage, a role's actions only in saved rounds it was absent from and its episodes only over episodes it was absent somewhere in). No models, Schemas, templates or presets run.
+`/api/admin/data` (administrators only) reads and batch-edits every business table of every user, including history. A batch commits or rolls back as a whole, guarded by a read revision against stale writes. Final consistency is checked (references, continuous round numbers, complete archive results, gap-free non-overlapping episode coverage, a role's actions only in saved rounds it was absent from, its episodes only over episodes it was absent somewhere in, and off-screen ones only where it was also present). No models, Schemas, templates or presets run.
 
 The UI (聊天数据) is scoped by owner: one chat at a time (its history plus its copied resources; definitions belong to their owner's chat), or 资源库原始数据 for rows with `chat_id = NULL`. Pending changes stay global, so one batch can span scopes. 资源库 remains the normal editor for library resources.
 
